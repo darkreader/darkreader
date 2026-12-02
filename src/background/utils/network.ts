@@ -206,6 +206,31 @@ function createLimiter() {
     return {loading, wait, loaded, failed};
 }
 
+const FAILURE_THRESHOLD = 16;
+const FAILURE_TTL = getDuration({minutes: 10});
+const failureCounters = new Map<string, number>();
+const failureExpires = new Map<string, number>();
+
+export function isFailed(origin: string) {
+    const failures = failureCounters.get(origin);
+    if (failures == null) {
+        return false;
+    }
+    if (Date.now() > (failureExpires.get(origin) ?? 0)) {
+        failureCounters.delete(origin);
+        failureExpires.delete(origin);
+        return false;
+    }
+    return failures >= FAILURE_THRESHOLD;
+}
+
+export function countFailure(origin: string) {
+    const now = Date.now();
+    const expires = failureExpires.get(origin) ?? 0;
+    failureCounters.set(origin, now > expires ? 1 : (failureCounters.get(origin) ?? 0) + 1);
+    failureExpires.set(origin, now + FAILURE_TTL);
+}
+
 export interface FetchRequestParameters {
     url: string;
     responseType: 'data-url' | 'text';
@@ -238,6 +263,10 @@ export function createFileLoader(): FileLoader {
             return {data};
         }
 
+        if (origin && isFailed(origin)) {
+            return {error: new Error(`Too many failed requests for ${origin}`)};
+        }
+
         if (limiter.loading(url)) {
             return limiter.wait(url);
         }
@@ -249,6 +278,9 @@ export function createFileLoader(): FileLoader {
             return {data};
         } catch (error: any) {
             limiter.failed(url, error);
+            if (origin) {
+                countFailure(origin);
+            }
             return {error};
         }
     }

@@ -603,7 +603,8 @@ async function loadText(url: string) {
     const parsedURL = new URL(url);
     let text: string;
     if (parsedURL.origin === location.origin) {
-        text = await loadAsText(url, 'text/css', location.origin);
+        const forceCache = !chrome?.extension?.inIncognitoContext;
+        text = await loadAsText(url, 'text/css', location.origin, forceCache);
     } else {
         text = await bgFetch({url, responseType: 'text', mimeType: 'text/css', origin: location.origin});
     }

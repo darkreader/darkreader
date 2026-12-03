@@ -30,7 +30,8 @@ export async function getImageDetails(url: string): Promise<ImageDetails> {
     return new Promise<ImageDetails>(async (resolve, reject) => {
         try {
             let dataURL = url.startsWith('data:') ? url : await getDataURL(url);
-            const blob = tryConvertDataURLToBlobSync(dataURL) ?? await loadAsBlob(url);
+            const forceCache = !chrome?.extension?.inIncognitoContext;
+            const blob = tryConvertDataURLToBlobSync(dataURL) ?? await loadAsBlob(url, undefined, undefined, forceCache);
             let image: ImageBitmap | HTMLImageElement;
             let useViewBox = false;
             if (dataURL.startsWith('data:image/svg+xml')) {
@@ -97,7 +98,8 @@ export async function getImageDetails(url: string): Promise<ImageDetails> {
 async function getDataURL(url: string): Promise<string> {
     const parsedURL = new URL(url);
     if (parsedURL.origin === location.origin) {
-        return await loadAsDataURL(url);
+        const forceCache = !chrome?.extension?.inIncognitoContext;
+        return await loadAsDataURL(url, undefined, undefined, forceCache);
     }
     return await bgFetch({url, responseType: 'data-url', origin: location.origin});
 }

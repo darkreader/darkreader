@@ -252,10 +252,11 @@ export default class TabManager {
                         }
                     }
                     const {url, responseType, mimeType, origin} = message.data;
+                    const forceCache = !sender.tab!.incognito;
                     if (!TabManager.fileLoader) {
                         TabManager.fileLoader = createFileLoader();
                     }
-                    TabManager.fileLoader.get({url, responseType, mimeType, origin}).then((response) => {
+                    TabManager.fileLoader.get({url, responseType, mimeType, origin, forceCache}).then((response) => {
                         if (response.error) {
                             const err = response.error;
                             sendResponse({error: err?.message ?? err});

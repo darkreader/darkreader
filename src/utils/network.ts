@@ -8,7 +8,8 @@ declare global {
     }
 }
 
-async function getOKResponse(url: string, mimeType?: string, origin?: string): Promise<Response> {
+async function getOKResponse(url: string, mimeType: string | undefined, origin: string | undefined, forceCache: boolean | undefined): Promise<Response> {
+    const cache: RequestCache = forceCache === false ? 'no-store' : 'force-cache';
     const sameOrigin = origin && url.startsWith(`${origin}/`);
     const credentials = sameOrigin ? undefined : 'omit';
     const redirect = mimeType === 'text/css' ? (sameOrigin ? 'manual' : undefined) : 'error';
@@ -16,7 +17,7 @@ async function getOKResponse(url: string, mimeType?: string, origin?: string): P
     let response = await fetch(
         url,
         {
-            cache: 'force-cache',
+            cache,
             credentials,
             referrer: origin,
             redirect,
@@ -28,7 +29,7 @@ async function getOKResponse(url: string, mimeType?: string, origin?: string): P
         response = await fetch(
             url,
             {
-                cache: 'force-cache',
+                cache,
                 credentials: 'omit',
                 referrer: origin,
             },
@@ -56,13 +57,13 @@ async function getOKResponse(url: string, mimeType?: string, origin?: string): P
     return response;
 }
 
-export async function loadAsDataURL(url: string, mimeType?: string, origin?: string): Promise<string> {
-    const response = await getOKResponse(url, mimeType, origin);
+export async function loadAsDataURL(url: string, mimeType?: string, origin?: string, forceCache?: boolean): Promise<string> {
+    const response = await getOKResponse(url, mimeType, origin, forceCache);
     return await readResponseAsDataURL(response);
 }
 
-export async function loadAsBlob(url: string, mimeType?: string, origin?: string): Promise<Blob> {
-    const response = await getOKResponse(url, mimeType, origin);
+export async function loadAsBlob(url: string, mimeType?: string, origin?: string, forceCache?: boolean): Promise<Blob> {
+    const response = await getOKResponse(url, mimeType, origin, forceCache);
     return await response.blob();
 }
 
@@ -77,8 +78,8 @@ export async function readResponseAsDataURL(response: Response): Promise<string>
     return dataURL;
 }
 
-export async function loadAsText(url: string, mimeType?: string, origin?: string): Promise<string> {
-    const response = await getOKResponse(url, mimeType, origin);
+export async function loadAsText(url: string, mimeType?: string, origin?: string, forceCache?: boolean): Promise<string> {
+    const response = await getOKResponse(url, mimeType, origin, forceCache);
     return await response.text();
 }
 

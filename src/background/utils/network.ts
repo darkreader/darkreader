@@ -236,6 +236,7 @@ export interface FetchRequestParameters {
     responseType: 'data-url' | 'text';
     mimeType?: string;
     origin?: string;
+    forceCache?: boolean;
 }
 
 export function createFileLoader(): FileLoader {
@@ -254,7 +255,7 @@ export function createFileLoader(): FileLoader {
         'text': createLimiter(),
     };
 
-    async function get({url, responseType, mimeType, origin}: FetchRequestParameters): Promise<FileLoaderResponse> {
+    async function get({url, responseType, mimeType, origin, forceCache}: FetchRequestParameters): Promise<FileLoaderResponse> {
         const cache = caches[responseType];
         const load = loaders[responseType];
         const limiter = limiters[responseType];
@@ -272,7 +273,7 @@ export function createFileLoader(): FileLoader {
         }
 
         try {
-            const data = await load(url, mimeType, origin);
+            const data = await load(url, mimeType, origin, forceCache);
             cache.set(url, data);
             limiter.loaded(url, data);
             return {data};

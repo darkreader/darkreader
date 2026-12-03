@@ -1,4 +1,4 @@
-import {loadAsDataURL, loadAsText} from '../../utils/network';
+import {countRequestFailure, hasTooManyFailures, loadAsDataURL, loadAsText} from '../../utils/network';
 import {isXMLHttpRequestSupported, isFetchSupported} from '../../utils/platform';
 import {getStringSize} from '../../utils/text';
 import {getDuration} from '../../utils/time';
@@ -206,31 +206,6 @@ function createLimiter() {
     return {loading, wait, loaded, failed};
 }
 
-const FAILURE_THRESHOLD = 16;
-const FAILURE_TTL = getDuration({minutes: 10});
-const failureCounters = new Map<string, number>();
-const failureExpires = new Map<string, number>();
-
-export function isFailed(origin: string) {
-    const failures = failureCounters.get(origin);
-    if (failures == null) {
-        return false;
-    }
-    if (Date.now() > (failureExpires.get(origin) ?? 0)) {
-        failureCounters.delete(origin);
-        failureExpires.delete(origin);
-        return false;
-    }
-    return failures >= FAILURE_THRESHOLD;
-}
-
-export function countFailure(origin: string) {
-    const now = Date.now();
-    const expires = failureExpires.get(origin) ?? 0;
-    failureCounters.set(origin, now > expires ? 1 : (failureCounters.get(origin) ?? 0) + 1);
-    failureExpires.set(origin, now + FAILURE_TTL);
-}
-
 export interface FetchRequestParameters {
     url: string;
     responseType: 'data-url' | 'text';
@@ -264,7 +239,7 @@ export function createFileLoader(): FileLoader {
             return {data};
         }
 
-        if (origin && isFailed(origin)) {
+        if (origin && hasTooManyFailures(origin)) {
             return {error: new Error(`Too many failed requests for ${origin}`)};
         }
 
@@ -280,7 +255,7 @@ export function createFileLoader(): FileLoader {
         } catch (error: any) {
             limiter.failed(url, error);
             if (origin) {
-                countFailure(origin);
+                countRequestFailure(origin);
             }
             return {error};
         }

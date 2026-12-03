@@ -1,6 +1,6 @@
 import type {MessageBGtoCS, MessageCStoBG} from '../../definitions';
 import {MessageTypeBGtoCS, MessageTypeCStoBG} from '../../utils/message';
-import {loadAsDataURL, loadAsText, shouldIgnoreCors} from '../../utils/network';
+import {countRequestFailure, hasTooManyFailures, loadAsDataURL, loadAsText, shouldIgnoreCors} from '../../utils/network';
 import {generateUID} from '../../utils/uid';
 
 declare const __FIREFOX_MV2__: boolean;
@@ -24,11 +24,19 @@ export async function bgFetch(request: FetchRequest): Promise<string> {
         throw new Error('Cross-origin limit reached');
     }
     if (__FIREFOX_MV2__) {
-        const forceCache = !chrome?.extension?.inIncognitoContext;
-        if (request.responseType === 'data-url') {
-            return await loadAsDataURL(request.url, request.mimeType, request.origin, forceCache);
+        if (hasTooManyFailures(request.origin)) {
+            throw new Error(`Too many failed requests for ${request.origin}`);
         }
-        return await loadAsText(request.url, request.mimeType, request.origin, forceCache);
+        const forceCache = !chrome?.extension?.inIncognitoContext;
+        try {
+            if (request.responseType === 'data-url') {
+                return await loadAsDataURL(request.url, request.mimeType, request.origin, forceCache);
+            }
+            return await loadAsText(request.url, request.mimeType, request.origin, forceCache);
+        } catch (err) {
+            countRequestFailure(request.origin);
+            throw err;
+        }
     }
     return new Promise<string>((resolve, reject) => {
         const id = generateUID();

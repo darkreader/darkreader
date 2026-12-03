@@ -1,3 +1,13 @@
+# 4.9.136 (December 3, 2026)
+
+- Check for theme meta tag before performing dark theme detection.
+- Optimized network request failures.
+- Fixed handling SVG images with XML declaration.
+- Fixed processing SVG attributes with CSS variables.
+- Fixed styling when there's an empty link element.
+- Fixed performance when tab was opened in background.
+- Fixed hanldling CSS variables defind later.
+
 # 4.9.135 (November 6, 2026)
 
 - Edge iOS: Update user interface.

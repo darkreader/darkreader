@@ -252,7 +252,7 @@ export default class TabManager {
                         }
                     }
                     const {url, responseType, mimeType, origin} = message.data;
-                    const forceCache = !sender.tab!.incognito;
+                    const forceCache = sender.tab ? !sender.tab.incognito : false;
                     if (!TabManager.fileLoader) {
                         TabManager.fileLoader = createFileLoader();
                     }

@@ -11,9 +11,9 @@ declare global {
 async function getOKResponse(url: string, mimeType?: string, origin?: string): Promise<Response> {
     const sameOrigin = origin && url.startsWith(`${origin}/`);
     const credentials = sameOrigin ? undefined : 'omit';
-    const redirect = mimeType === 'text/css' ? undefined : 'error';
+    const redirect = mimeType === 'text/css' ? (sameOrigin ? 'manual' : undefined) : 'error';
     // const targetAddressSpace = __TEST__ || sameOrigin ? undefined : 'public';
-    const response = await fetch(
+    let response = await fetch(
         url,
         {
             cache: 'force-cache',
@@ -23,6 +23,17 @@ async function getOKResponse(url: string, mimeType?: string, origin?: string): P
             // targetAddressSpace,
         },
     );
+
+    if (response.type === 'opaqueredirect') {
+        response = await fetch(
+            url,
+            {
+                cache: 'force-cache',
+                credentials: 'omit',
+                referrer: origin,
+            },
+        );
+    }
 
     // Firefox bug, content type is "application/x-unknown-content-type"
     if (isFirefox && mimeType === 'text/css' && url.startsWith('moz-extension://') && url.endsWith('.css')) {

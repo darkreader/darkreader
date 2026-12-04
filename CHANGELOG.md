@@ -6,7 +6,7 @@
 - Fixed processing SVG attributes with CSS variables.
 - Fixed styling when there's an empty link element.
 - Fixed performance when tab was opened in background.
-- Fixed hanldling CSS variables defind later.
+- Fixed handling CSS variables defined later.
 
 # 4.9.135 (November 6, 2026)
 

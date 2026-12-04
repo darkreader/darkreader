@@ -78,23 +78,25 @@ async function translateNewEnMessages() {
                 continue;
             }
 
-            /** @type {Map<string, string>} */
-            let locMessages = new Map();
             const locFile = `${enFile.slice(0, enFile.lastIndexOf('en.config'))}${locale}.config`;
-            if (await fileExists(locFile)) {
-                const locContent = await readFile(locFile);
-                locMessages = parseLocale(locContent);
-            }
+            const locContent = await fileExists(locFile) ? await readFile(locFile) : '';
+            const locMessages = parseLocale(locContent);
+            /** @type {Map<string, string>} */
+            const additions = new Map();
 
-            for (const messageId of enMessages.keys()) {
-                const enMessage = /** @type {string} */(enMessages.get(messageId));
+            for (const [messageId, enMessage] of enMessages) {
+                if (locMessages.has(messageId)) {
+                    continue;
+                }
                 const translated = await translate(enMessage, locale);
-                locMessages.set(messageId, translated);
+                additions.set(messageId, translated);
                 log(`${locale}: ${translated}`);
             }
 
-            const output = stringifyLocale(locMessages);
-            await writeFile(locFile, output);
+            if (additions.size > 0) {
+                const prefix = locContent && locContent + (locContent.endsWith('\n') ? '\n' : '\n\n');
+                await writeFile(locFile, prefix + stringifyLocale(additions));
+            }
         }
     }
 
@@ -182,13 +184,13 @@ async function getLocaleFiles(locale) {
     const walk = async (dir) => {
         const entries = await fs.readdir(dir);
         const matched = entries.filter((f) => f === `${locale}.config` || f.endsWith(`.${locale}.config`));
-        results.push(...matched);
+        results.push(...matched.map((file) => `${dir}/${file}`));
 
         for (const e of entries) {
             const p = `${dir}/${e}`;
             const stat = await fs.stat(p);
             if (stat.isDirectory()) {
-                walk(p);
+                await walk(p);
             }
         }
     };

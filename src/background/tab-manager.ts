@@ -332,6 +332,12 @@ export default class TabManager {
     private static onColorSchemeMessage(message: MessageCStoBG, sender: chrome.runtime.MessageSender) {
         ASSERT('TabManager.onColorSchemeMessage is set', () => Boolean(TabManager.onColorSchemeChange));
 
+        // On Firefox, Extension monitors system color scheme directly from the background page
+        // because page <meta name="color-scheme"> tags can override prefers-color-scheme in content scripts
+        if (isFirefox) {
+            return;
+        }
+
         // We honor only messages which come from tab's top frame
         // because sub-frames color scheme can be overridden by style with prefers-color-scheme
         // TODO(MV3): instead of dropping these messages, consider making a query to an authoritative source

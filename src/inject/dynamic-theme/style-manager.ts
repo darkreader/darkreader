@@ -17,6 +17,7 @@ import {createSheetWatcher} from './watch/sheet-changes';
 
 import {prepareExtendedOverrideSheet, removeExtendedOverrideSheet} from '@plus/dynamic/inject';
 
+declare const __FIREFOX_MV2__: boolean;
 declare const __PLUS__: boolean;
 
 declare global {
@@ -608,7 +609,7 @@ async function loadText(url: string) {
     } else {
         text = await bgFetch({url, responseType: 'text', mimeType: 'text/css', origin: location.origin});
     }
-    if (parsedURL.origin === location.origin) {
+    if (!__FIREFOX_MV2__ && parsedURL.origin === location.origin) {
         writeCSSFetchCache(url, text);
     }
     return text;

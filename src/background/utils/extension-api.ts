@@ -97,27 +97,40 @@ export async function readLocalStorage<T extends {[key: string]: any}>(defaults:
     });
 }
 
+// Record size as measured by the browser
+function getSyncRecordSize(key: string, value: any): number {
+    return key.length + new TextEncoder().encode(JSON.stringify(value)).length;
+}
+
 function prepareSyncStorage<T extends {[key: string]: any}>(values: T): {[key: string]: any} {
+    const prepared: {[key: string]: any} = {...values};
+    // Firefox doesn't expose the constant but uses the same value
+    const quota = chrome.storage.sync.QUOTA_BYTES_PER_ITEM ?? 8192;
     for (const key in values) {
         const value = values[key];
-        const string = JSON.stringify(value);
         // The maximum size of any one item that each extension is allowed to store in the sync storage area,
         // as measured by the JSON stringification of the item's value plus the length of its key.
         // Source: https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage/sync
-        const totalLength = string.length + key.length;
-        if (totalLength > chrome.storage.sync.QUOTA_BYTES_PER_ITEM) {
-            // This length limit permits us to store up to 1000 = (parseInt('rr', 36) + 1) records.
-            const maxLength = chrome.storage.sync.QUOTA_BYTES_PER_ITEM - key.length - 1 - 2;
-            const minimalKeysNeeded = Math.ceil(string.length / maxLength);
-            for (let i = 0; i < minimalKeysNeeded; i++) {
-                (values as any)[`${key}_${i.toString(36)}`] = string.substring(i * maxLength, (i + 1) * maxLength);
+        if (getSyncRecordSize(key, value) > quota) {
+            const string = JSON.stringify(value);
+            let count = 0;
+            for (let start = 0; start < string.length; count++) {
+                const partKey = `${key}_${count.toString(36)}`;
+                let end = Math.min(string.length, start + quota);
+                let excess: number;
+                // Escaped characters take more space
+                while ((excess = getSyncRecordSize(partKey, string.substring(start, end)) - quota) > 0) {
+                    end -= Math.min(excess, Math.ceil((end - start) / 2));
+                }
+                prepared[partKey] = string.substring(start, end);
+                start = end;
             }
-            (values as any)[key] = {
-                __meta_split_count: minimalKeysNeeded,
+            prepared[key] = {
+                __meta_split_count: count,
             };
         }
     }
-    return values;
+    return prepared;
 }
 
 export async function writeSyncStorage<T extends {[key: string]: any}>(values: T): Promise<void> {
@@ -128,7 +141,15 @@ export async function writeSyncStorage<T extends {[key: string]: any}>(values: T
                 reject(chrome.runtime.lastError);
                 return;
             }
-            resolve();
+            // Remove parts left by longer values
+            chrome.storage.sync.get(null, (stored) => {
+                const stale = Object.keys(stored ?? {}).filter((key) => !(key in packaged) && key.replace(/_[0-9a-z]+$/, '') in values);
+                if (stale.length === 0) {
+                    resolve();
+                    return;
+                }
+                chrome.storage.sync.remove(stale, () => resolve());
+            });
         });
     });
 }

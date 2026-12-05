@@ -1,6 +1,7 @@
 import type {DebugMessageBGtoCS, MessageBGtoCS, MessageCStoBG, MessageCStoUI, MessageUItoCS} from '../definitions';
 import {isSystemDarkModeEnabled, runColorSchemeChangeDetector, stopColorSchemeChangeDetector, emulateColorScheme} from '../utils/media-query';
 import {DebugMessageTypeBGtoCS, MessageTypeBGtoCS, MessageTypeCStoBG, MessageTypeCStoUI, MessageTypeUItoCS} from '../utils/message';
+import {isFirefox} from '../utils/platform';
 import {generateUID} from '../utils/uid';
 import {HOMEPAGE_URL} from '../utils/links';
 import {activateTheme} from '@plus/utils/theme';
@@ -193,7 +194,7 @@ function sendConnectionOrResumeMessage(type: MessageTypeCStoBG.DOCUMENT_CONNECT 
                 isDark: isSystemDarkModeEnabled(),
                 isTopFrame: window === window.top,
                 isPictureInPicture,
-            } : {
+            } : isFirefox ? undefined : {
                 isDark: isSystemDarkModeEnabled(),
             },
         });
@@ -222,7 +223,7 @@ function stopConnectionRetry() {
     }
 }
 
-if (!isPictureInPicture) {
+if (!isFirefox && !isPictureInPicture) {
     runColorSchemeChangeDetector((isDark) =>
         sendMessage({type: MessageTypeCStoBG.COLOR_SCHEME_CHANGE, data: {isDark}})
     );

@@ -1,9 +1,11 @@
+import {DEFAULT_SETTINGS} from '../../../defaults';
 import type {Theme, ViewProps} from '../../../definitions';
 import {isURLInList} from '../../../utils/url';
 
 interface ThemePresets {
     theme: Theme;
     change: (config: Partial<Theme>) => void;
+    reset: () => void;
 }
 
 export function getCurrentThemePreset(props: ViewProps): ThemePresets {
@@ -23,7 +25,7 @@ export function getCurrentThemePreset(props: ViewProps): ThemePresets {
         theme = {...theme, mode};
     }
 
-    function setTheme(config: Partial<Theme>) {
+    function applyTheme(config: Partial<Theme>) {
         if (custom) {
             custom.theme = {...custom.theme, ...config};
             props.actions.changeSettings({
@@ -37,6 +39,10 @@ export function getCurrentThemePreset(props: ViewProps): ThemePresets {
         } else {
             props.actions.setTheme(config);
         }
+    }
+
+    function setTheme(config: Partial<Theme>) {
+        applyTheme(config);
         if (
             config.mode != null &&
             props.data.settings.automation.behavior === 'Scheme'
@@ -47,8 +53,13 @@ export function getCurrentThemePreset(props: ViewProps): ThemePresets {
         }
     }
 
+    function resetTheme() {
+        applyTheme(DEFAULT_SETTINGS.theme);
+    }
+
     return {
         theme,
         change: setTheme,
+        reset: resetTheme,
     };
 }

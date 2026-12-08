@@ -134,24 +134,56 @@ function prepareSyncStorage<T extends {[key: string]: any}>(values: T): {[key: s
 }
 
 export async function writeSyncStorage<T extends {[key: string]: any}>(values: T): Promise<void> {
-    return new Promise<void>((resolve, reject) => {
-        const packaged = prepareSyncStorage(values);
+    const keys = Object.keys(values);
+
+    const prevCounts = await new Promise<{[key: string]: number}>((resolve) => {
+        chrome.storage.sync.get(keys, (stored: any) => {
+            if (chrome.runtime.lastError) {
+                console.error(chrome.runtime.lastError.message);
+                resolve({});
+                return;
+            }
+            const counts: {[key: string]: number} = {};
+            for (const key of keys) {
+                const count = stored && stored[key] && stored[key].__meta_split_count;
+                if (count) {
+                    counts[key] = count;
+                }
+            }
+            resolve(counts);
+        });
+    });
+
+    const packaged = prepareSyncStorage(values);
+    await new Promise<void>((resolve, reject) => {
         chrome.storage.sync.set(packaged, () => {
             if (chrome.runtime.lastError) {
                 reject(chrome.runtime.lastError);
                 return;
             }
-            // Remove parts left by longer values
-            chrome.storage.sync.get(null, (stored) => {
-                const stale = Object.keys(stored ?? {}).filter((key) => !(key in packaged) && key.replace(/_[0-9a-z]+$/, '') in values);
-                if (stale.length === 0) {
-                    resolve();
-                    return;
-                }
-                chrome.storage.sync.remove(stale, () => resolve());
-            });
+            resolve();
         });
     });
+
+    // Remove parts left by longer values
+    const stale: string[] = [];
+    for (const key of keys) {
+        const prevCount = prevCounts[key] ?? 0;
+        const count = (packaged[key] && packaged[key].__meta_split_count) || 0;
+        for (let i = count; i < prevCount; i++) {
+            stale.push(`${key}_${i.toString(36)}`);
+        }
+    }
+    if (stale.length > 0) {
+        await new Promise<void>((resolve) => {
+            chrome.storage.sync.remove(stale, () => {
+                if (chrome.runtime.lastError) {
+                    console.error(chrome.runtime.lastError.message);
+                }
+                resolve();
+            });
+        });
+    }
 }
 
 export async function writeLocalStorage<T extends {[key: string]: any}>(values: T): Promise<void> {

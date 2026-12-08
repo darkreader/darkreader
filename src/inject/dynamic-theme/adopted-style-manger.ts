@@ -1,5 +1,5 @@
 import type {Theme} from '../../definitions';
-import {forEach} from '../../utils/array';
+import {forEach, find, filter} from '../../utils/array';
 import {isFirefox} from '../../utils/platform';
 
 import {iterateCSSRules} from './css-rules';
@@ -111,7 +111,7 @@ export function createAdoptedStyleSheetOverride(node: Document | ShadowRoot): Ad
         if (count === 1) {
             // MS Copilot issue, where there is an empty `:root {}` style at the beginning.
             // Counting all the rules for all the shadow DOM elements can be expensive.
-            const sourceSheet = getAdoptedSheets(node).find((s) => !overrides.has(s) && !isDarkReaderSheet(s));
+            const sourceSheet = find(getAdoptedSheets(node), (s) => !overrides.has(s) && !isDarkReaderSheet(s));
             const rule = sourceSheet?.cssRules[0];
             return rule instanceof CSSStyleRule ? rule.style.length : count;
         }
@@ -177,7 +177,7 @@ export function createAdoptedStyleSheetOverride(node: Document | ShadowRoot): Ad
         callbackRequested = true;
         queueMicrotask(() => {
             callbackRequested = false;
-            const sheets = getAdoptedSheets(node).filter((s) => !overrides.has(s) && !isDarkReaderSheet(s));
+            const sheets = filter(getAdoptedSheets(node), (s) => !overrides.has(s) && !isDarkReaderSheet(s));
             sheets.forEach((sheet) => overridesBySource.delete(sheet));
             callback(sheets);
         });

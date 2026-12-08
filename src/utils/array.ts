@@ -16,6 +16,32 @@ export function forEach<T>(items: Iterable<T> | ArrayLike<T> | Set<T>, iterator:
     }
 }
 
+export function find<T>(items: Iterable<T> | ArrayLike<T> | Set<T>, predicate: (item: T) => any): T | undefined {
+    if (isArrayLike(items)) {
+        for (let i = 0, len = items.length; i < len; i++) {
+            if (predicate(items[i])) {
+                return items[i];
+            }
+        }
+    } else {
+        for (const item of items) {
+            if (predicate(item)) {
+                return item;
+            }
+        }
+    }
+}
+
+export function filter<T>(items: Iterable<T> | ArrayLike<T> | Set<T>, predicate: (item: T) => any): T[] {
+    const results: T[] = [];
+    forEach(items, (item) => {
+        if (predicate(item)) {
+            results.push(item);
+        }
+    });
+    return results;
+}
+
 // NOTE: Pushing items like `arr.push(...items)` is 3x slower in Firefox
 // https://jsben.ch/nr9OF
 export function push<T>(array: T[], addition: Iterable<T> | ArrayLike<T>): void {

@@ -46,6 +46,52 @@ Then you can **add it to the [dark-sites.config](https://github.com/darkreader/d
 
 **Please maintain the alphabetical order of the websites listed in this file.**
 
+## Detector hints
+
+If a website has its **own dark theme** (for example, a theme switch or one that follows the system's preferred color scheme), Dark Reader can detect it and skip that website while its dark theme is on. This only happens when the **Detect dark theme** setting is enabled in the Dark Reader popup.
+
+The automatic detection checks the page's colors and may get some websites wrong. In such cases, you can add a hint to the [detector-hints.config](https://github.com/darkreader/darkreader/blob/main/src/config/detector-hints.config) file. A hint replaces the automatic detection for the listed URLs.
+
+```
+detector-hints.config
+================================
+
+example.com
+
+TARGET
+html
+
+MATCH
+[data-theme="dark"]
+.dark-mode
+
+================================
+
+example.net
+
+NO DARK THEME
+
+================================
+
+example.org
+
+SYSTEM THEME
+```
+
+| Rule | Description |
+|---|---|
+| **TARGET** | A single CSS selector of the element that shows whether the dark theme is on (usually `html` or `body`). |
+| **MATCH** | One or more selectors, one per line. The website is treated as dark once the `TARGET` element matches any of them, even if this happens after the page has loaded. |
+| **SYSTEM&nbsp;THEME** | The website is treated as dark when the system's preferred color scheme is dark. Use it for websites that follow the system setting. Otherwise, `TARGET` and `MATCH` are checked if the block has them. |
+| **NO&nbsp;DARK&nbsp;THEME** | The website is never treated as dark. Use it when the automatic detection wrongly skips a light website. |
+| **IFRAME** | Also runs the detection inside frames of the listed URLs. Without it, Dynamic, Filter and Filter+ modes only check the top-level page (Static mode checks frames either way). |
+
+- Add hints only for websites whose dark theme is detected incorrectly.
+- The URL rules are the same as for the [fixes](#url).
+- The **Detector Hints Editor** tab in the [Dev Tools](#how-to-use-the-dev-tools) lets you try a hint before submitting it. Adding a new website there creates a `TARGET` and `MATCH` template to fill in.
+
+**Please maintain the alphabetical order of the websites listed in this file.**
+
 ## Fixing incorrect inversions
 
 If any **element** on a web page is **not inverted or styled correctly**, you can fix it by specifying the appropriate [**CSS selector**](https://developer.mozilla.org/docs/Web/CSS/CSS_Selectors). Use the [**dynamic-theme-fixes.config**](https://github.com/darkreader/darkreader/blob/main/src/config/dynamic-theme-fixes.config) file for Dynamic Theme mode and the [**inversion-fixes.config**](https://github.com/darkreader/darkreader/blob/main/src/config/inversion-fixes.config) file for Filter and Filter+ modes.

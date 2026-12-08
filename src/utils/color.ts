@@ -679,7 +679,7 @@ export function getSRGBLightness(r: number, g: number, b: number): number {
     return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
 }
 
-const numberMatch = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i;
+const numberMatch = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?$/i;
 
 function parseSRGBComponent(token: string): number | null {
     if (token === 'none' || token === 'calc(nan)' || token === 'calc(-infinity)') {
@@ -750,19 +750,20 @@ function resolveCanvasFillStyle(ctx: CanvasRenderingContext2D, color: string): s
     ctx.fillStyle = '#000000';
     const black = ctx.fillStyle;
     ctx.fillStyle = color;
-    if (typeof ctx.fillStyle === 'string' && ctx.fillStyle !== black) {
-        return ctx.fillStyle;
+    const fromBlack = ctx.fillStyle;
+    if (typeof fromBlack === 'string' && fromBlack !== black) {
+        return fromBlack;
     }
     ctx.fillStyle = '#ffffff';
     const white = ctx.fillStyle;
     ctx.fillStyle = color;
-    if (typeof ctx.fillStyle === 'string' && ctx.fillStyle !== white) {
-        return ctx.fillStyle;
+    const fromWhite = ctx.fillStyle;
+    if (typeof fromWhite === 'string' && fromWhite !== white) {
+        return fromWhite;
     }
     return null;
 }
 
-let canvas: HTMLCanvasElement;
 let context: CanvasRenderingContext2D | null;
 
 function domParseColor($color: string): RGBA | null {
@@ -770,7 +771,7 @@ function domParseColor($color: string): RGBA | null {
         return null;
     }
     if (!context) {
-        canvas = document.createElement('canvas');
+        const canvas = document.createElement('canvas');
         canvas.width = 1;
         canvas.height = 1;
         context = canvas.getContext('2d', {willReadFrequently: true});

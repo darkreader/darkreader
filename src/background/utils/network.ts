@@ -242,9 +242,22 @@ export function createFileLoader(): FileLoader {
         // For file:// URLs, use the resource URL as failure key instead of origin
         // (all file:// documents share opaque origin "null", which would cause
         // failures from one document to block others)
-        const failureKey = url.startsWith('file:') ? url : origin;
+        // Use URL parsing for case-insensitive protocol detection
+        let protocol = '';
+        try {
+            protocol = new URL(url).protocol;
+        } catch {
+            // Invalid URL, will fail later
+        }
+        const isFileProtocol = protocol === 'file:';
+        const failureKey = isFileProtocol ? url : origin;
+
         if (failureKey && hasTooManyFailures(failureKey)) {
-            return {error: new Error(`Too many failed requests for ${failureKey}`)};
+            // Generic error message for file: URLs to avoid leaking local paths
+            const errorMsg = isFileProtocol
+                ? 'Too many failed requests for local file'
+                : `Too many failed requests for ${failureKey}`;
+            return {error: new Error(errorMsg)};
         }
 
         if (limiter.loading(url)) {

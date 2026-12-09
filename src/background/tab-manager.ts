@@ -17,6 +17,14 @@ declare const __CHROMIUM_MV2__: boolean;
 declare const __CHROMIUM_MV3__: boolean;
 declare const __THUNDERBIRD__: boolean;
 
+function getURLProtocol(value: string): string {
+    try {
+        return new URL(value).protocol;
+    } catch {
+        return '';
+    }
+}
+
 interface TabManagerOptions {
     getConnectionMessage: (tabURl: string, url: string, isTopFrame: boolean, topFrameHasDarkTheme?: boolean) => Promise<MessageBGtoCS>;
     getTabMessage: (tabURL: string, url: string, isTopFrame: boolean) => MessageBGtoCS;
@@ -252,6 +260,21 @@ export default class TabManager {
                         }
                     }
                     const {url, responseType, mimeType, origin} = message.data;
+                    // Security: Validate file: protocol requests come from file: sender
+                    // and are only for stylesheet loading (mimeType text/css)
+                    if (getURLProtocol(url) === 'file:') {
+                        const senderUrl = sender.url || '';
+                        if (getURLProtocol(senderUrl) !== 'file:') {
+                            logWarn('Rejected file: request from non-file sender', {url, senderUrl});
+                            sendResponse({error: 'file: requests only allowed from file: pages'});
+                            return false;
+                        }
+                        if (mimeType !== 'text/css') {
+                            logWarn('Rejected file: request for non-stylesheet', {url, mimeType});
+                            sendResponse({error: 'file: requests only allowed for text/css'});
+                            return false;
+                        }
+                    }
                     const forceCache = sender.tab ? !sender.tab.incognito : false;
                     if (!TabManager.fileLoader) {
                         TabManager.fileLoader = createFileLoader();

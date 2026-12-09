@@ -1,7 +1,7 @@
 import type {Theme} from '../../definitions';
 import {forEach} from '../../utils/array';
 import {removeCSSComments} from '../../utils/css-text/css-text';
-import {loadAsText} from '../../utils/network';
+import {loadAsText, shouldRouteViaBackground} from '../../utils/network';
 import {isShadowDomSupported, isSafari, isFirefox} from '../../utils/platform';
 import {getMatchesWithOffsets} from '../../utils/text';
 import {getAbsoluteURL, isRelativeHrefOnAbsolutePath} from '../../utils/url';
@@ -598,19 +598,22 @@ async function loadText(url: string) {
         return await (await fetch(url)).text();
     }
 
+    const parsedURL = new URL(url);
+    const isChromiumBuild = __CHROMIUM_MV2__ || __CHROMIUM_MV3__;
+
+    // Security: file:// URLs bypass page cache to prevent cross-origin leakage
+    // (file:// pages have "null" origin, cache could be read by other file:// pages)
+    if (shouldRouteViaBackground(parsedURL.protocol, isChromiumBuild)) {
+        return await bgFetch({url, responseType: 'text', mimeType: 'text/css', origin: location.origin});
+    }
+
     const cache = readCSSFetchCache(url);
     if (cache) {
         return cache;
     }
 
-    const parsedURL = new URL(url);
     let text: string;
-    // file:// URLs: Chromium extension builds route through bgFetch to bypass CORS
-    // (Chromium treats file:// origin as opaque "null", blocking fetch from content scripts).
-    // Firefox and non-extension builds (npm darkreader package) use direct loadAsText path.
-    if ((__CHROMIUM_MV2__ || __CHROMIUM_MV3__) && parsedURL.protocol === 'file:') {
-        text = await bgFetch({url, responseType: 'text', origin: location.origin});
-    } else if (parsedURL.origin === location.origin) {
+    if (parsedURL.origin === location.origin) {
         const forceCache = !chrome?.extension?.inIncognitoContext;
         text = await loadAsText(url, 'text/css', location.origin, forceCache);
     } else {

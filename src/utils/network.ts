@@ -86,8 +86,31 @@ export async function loadAsText(url: string, mimeType?: string, origin?: string
 
 const FAILURE_THRESHOLD = 16;
 const FAILURE_TTL = getDuration({minutes: 10});
+const MAX_FAILURE_ENTRIES = 256;
 const failureCounters = new Map<string, number>();
 const failureExpires = new Map<string, number>();
+
+function cleanupExpiredFailures(): void {
+    const now = Date.now();
+    for (const [key, expires] of failureExpires) {
+        if (now > expires) {
+            failureExpires.delete(key);
+            failureCounters.delete(key);
+        }
+    }
+}
+
+function evictOldestFailures(): void {
+    // Map preserves insertion order, so the first entries are the oldest.
+    while (failureCounters.size > MAX_FAILURE_ENTRIES) {
+        const oldestKey = failureCounters.keys().next().value;
+        if (oldestKey == null) {
+            break;
+        }
+        failureCounters.delete(oldestKey);
+        failureExpires.delete(oldestKey);
+    }
+}
 
 export function hasTooManyFailures(origin: string): boolean {
     const failures = failureCounters.get(origin);
@@ -107,6 +130,24 @@ export function countRequestFailure(origin: string): void {
     const expires = failureExpires.get(origin) ?? 0;
     failureCounters.set(origin, now > expires ? 1 : (failureCounters.get(origin) ?? 0) + 1);
     failureExpires.set(origin, now + FAILURE_TTL);
+
+    // Prevent unbounded growth: drop expired entries, then evict oldest ones
+    // if the map is still over the cap (e.g. many distinct file:// URLs).
+    if (failureCounters.size > MAX_FAILURE_ENTRIES) {
+        cleanupExpiredFailures();
+        evictOldestFailures();
+    }
+}
+
+/**
+ * Determines if a stylesheet should be routed through background script.
+ * Exported for testing.
+ */
+export function shouldRouteViaBackground(protocol: string, isChromiumBuild: boolean): boolean {
+    // file:// URLs: Chromium extension builds route through bgFetch to bypass CORS
+    // (Chromium treats file:// origin as opaque "null", blocking fetch from content scripts).
+    // Firefox and non-extension builds (npm darkreader package) use direct loadAsText path.
+    return isChromiumBuild && protocol === 'file:';
 }
 
 const MAX_CORS_HOSTS = 16;

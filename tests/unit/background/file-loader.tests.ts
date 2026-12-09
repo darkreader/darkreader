@@ -15,8 +15,11 @@ const mockChrome = {
 
 import {createFileLoader} from '../../../src/background/utils/network';
 import type {FileLoader} from '../../../src/background/utils/network';
+import {countRequestFailure, hasTooManyFailures} from '../../../src/utils/network';
 
 const FAILURE_THRESHOLD = 16;
+const MAX_FAILURE_ENTRIES = 256;
+const FAILURE_TTL_MS = 10 * 60 * 1000;
 
 async function triggerFailures(loader: FileLoader, url: string, origin: string, count = FAILURE_THRESHOLD): Promise<void> {
     for (let i = 0; i < count; i++) {
@@ -128,6 +131,58 @@ describe('createFileLoader', () => {
             });
             expect(otherOrigin.error!.message).toBe('network error');
             expect(fetchSpy).toHaveBeenCalledTimes(1);
+        });
+    });
+
+    describe('failure limiter eviction', () => {
+        it('forgets file failures after their TTL expires', () => {
+            const key = 'file:///expiry/stale.css';
+            const now = jest.spyOn(Date, 'now');
+
+            try {
+                now.mockReturnValue(1_000_000);
+                for (let i = 0; i < FAILURE_THRESHOLD; i++) {
+                    countRequestFailure(key);
+                }
+                expect(hasTooManyFailures(key)).toBe(true);
+
+                now.mockReturnValue(1_000_000 + FAILURE_TTL_MS + 1);
+                expect(hasTooManyFailures(key)).toBe(false);
+            } finally {
+                now.mockRestore();
+            }
+        });
+
+        it('caps file failure entries by evicting the oldest ones', () => {
+            const oldKey = 'file:///cap/oldest.css';
+
+            for (let i = 0; i < FAILURE_THRESHOLD; i++) {
+                countRequestFailure(oldKey);
+            }
+            expect(hasTooManyFailures(oldKey)).toBe(true);
+
+            for (let i = 0; i < MAX_FAILURE_ENTRIES + 1; i++) {
+                countRequestFailure(`file:///cap/file-${i}.css`);
+            }
+
+            // The oldest file entry was evicted once the file cap was exceeded.
+            expect(hasTooManyFailures(oldKey)).toBe(false);
+        });
+
+        it('does not evict an active web origin limit when file entries overflow', () => {
+            const origin = 'https://cap-keep.example';
+
+            for (let i = 0; i < FAILURE_THRESHOLD; i++) {
+                countRequestFailure(origin);
+            }
+            expect(hasTooManyFailures(origin)).toBe(true);
+
+            for (let i = 0; i < MAX_FAILURE_ENTRIES + 1; i++) {
+                countRequestFailure(`file:///cap-web/file-${i}.css`);
+            }
+
+            // Separate stores: file churn must not unblock the web origin.
+            expect(hasTooManyFailures(origin)).toBe(true);
         });
     });
 });

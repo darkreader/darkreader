@@ -8,6 +8,7 @@ import {getURLHostOrProtocol} from '../utils/url';
 import IconManager from './icon-manager';
 
 import {makeFirefoxHappy} from './make-firefox-happy';
+import {validateFileFetchRequest} from './utils/fetch-validation';
 import {ASSERT, logInfo, logWarn} from './utils/log';
 import type {FileLoader} from './utils/network';
 import {createFileLoader} from './utils/network';
@@ -16,14 +17,6 @@ import {isPanel} from './utils/tab';
 declare const __CHROMIUM_MV2__: boolean;
 declare const __CHROMIUM_MV3__: boolean;
 declare const __THUNDERBIRD__: boolean;
-
-function getURLProtocol(value: string): string {
-    try {
-        return new URL(value).protocol;
-    } catch {
-        return '';
-    }
-}
 
 interface TabManagerOptions {
     getConnectionMessage: (tabURl: string, url: string, isTopFrame: boolean, topFrameHasDarkTheme?: boolean) => Promise<MessageBGtoCS>;
@@ -260,20 +253,18 @@ export default class TabManager {
                         }
                     }
                     const {url, responseType, mimeType, origin} = message.data;
-                    // Security: Validate file: protocol requests come from file: sender
-                    // and are only for stylesheet loading (mimeType text/css)
-                    if (getURLProtocol(url) === 'file:') {
-                        const senderUrl = sender.url || '';
-                        if (getURLProtocol(senderUrl) !== 'file:') {
-                            logWarn('Rejected file: request from non-file sender', {url, senderUrl});
-                            sendResponse({error: 'file: requests only allowed from file: pages'});
-                            return false;
-                        }
-                        if (mimeType !== 'text/css') {
-                            logWarn('Rejected file: request for non-stylesheet', {url, mimeType});
-                            sendResponse({error: 'file: requests only allowed for text/css'});
-                            return false;
-                        }
+                    // Security: only file: documents may fetch local stylesheets,
+                    // and only as CSS text (see validateFileFetchRequest).
+                    const validation = validateFileFetchRequest({
+                        url,
+                        senderUrl: sender.url || '',
+                        mimeType,
+                        responseType,
+                    });
+                    if (!validation.allowed) {
+                        logWarn('Rejected file: request', {url, senderUrl: sender.url || '', mimeType, responseType, reason: validation.error});
+                        sendResponse({error: validation.error});
+                        return false;
                     }
                     const forceCache = sender.tab ? !sender.tab.incognito : false;
                     if (!TabManager.fileLoader) {

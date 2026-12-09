@@ -593,7 +593,7 @@ function getCSSImportURL(importDeclaration: string) {
     return getCSSURLValue(importDeclaration.substring(7).trim().replace(/;$/, '').replace(/screen$/, ''));
 }
 
-async function loadText(url: string) {
+export async function loadText(url: string) {
     if (url.startsWith('data:')) {
         return await (await fetch(url)).text();
     }

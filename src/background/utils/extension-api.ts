@@ -86,13 +86,69 @@ export async function readSyncStorage<T extends {[key: string]: any}>(defaults: 
 
 export async function readLocalStorage<T extends {[key: string]: any}>(defaults: T): Promise<T> {
     return new Promise<T>((resolve) => {
-        chrome.storage.local.get(defaults, (local: T) => {
+        chrome.storage.local.get(defaults, (local: any) => {
             if (chrome.runtime.lastError) {
                 console.error(chrome.runtime.lastError.message);
                 resolve(defaults);
                 return;
             }
-            resolve(local);
+
+            // Recover failed records
+            const splitKeys = Object.keys(defaults).filter((key) => local[key] && local[key].__meta_split_count);
+            if (splitKeys.length === 0) {
+                resolve(local as T);
+                return;
+            }
+
+            chrome.storage.local.get(null, (all: any) => {
+                if (chrome.runtime.lastError) {
+                    console.error(chrome.runtime.lastError.message);
+                    for (const key of splitKeys) {
+                        local[key] = defaults[key];
+                    }
+                    resolve(local as T);
+                    return;
+                }
+
+                const repaired: {[key: string]: any} = {};
+                const stale: string[] = [];
+                for (const key of splitKeys) {
+                    const count = all[key] && all[key].__meta_split_count;
+                    if (!count) {
+                        local[key] = defaults[key];
+                        repaired[key] = defaults[key];
+                        continue;
+                    }
+                    let string = '';
+                    for (let i = 0; i < count; i++) {
+                        string += all[`${key}_${i.toString(36)}`];
+                        stale.push(`${key}_${i.toString(36)}`);
+                    }
+                    try {
+                        local[key] = JSON.parse(string);
+                    } catch (error) {
+                        console.error(`${key}: Could not recover split record from local storage`);
+                        local[key] = defaults[key];
+                    }
+                    repaired[key] = local[key];
+                }
+
+                chrome.storage.local.set(repaired, () => {
+                    if (chrome.runtime.lastError) {
+                        console.error(chrome.runtime.lastError.message);
+                    }
+                    if (stale.length === 0) {
+                        resolve(local as T);
+                        return;
+                    }
+                    chrome.storage.local.remove(stale, () => {
+                        if (chrome.runtime.lastError) {
+                            console.error(chrome.runtime.lastError.message);
+                        }
+                        resolve(local as T);
+                    });
+                });
+            });
         });
     });
 }

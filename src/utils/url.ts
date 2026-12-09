@@ -374,6 +374,14 @@ export function isLocalFile(url: string): boolean {
     return Boolean(url) && url.startsWith('file:///');
 }
 
+export function shouldLoadStylesheetViaBackground(url: string): boolean {
+    // For file:// URLs, Chromium treats the origin as opaque ("null") and blocks
+    // fetch() from content scripts due to CORS restrictions, even for same-origin
+    // file:// resources. Route through background (which has extension privileges)
+    // when "Allow access to file URLs" is enabled.
+    return new URL(url).protocol === 'file:';
+}
+
 interface URLTrieNode<T = any> {
     key: string;
     hostNodes: Map<string, URLTrieNode<T>>;

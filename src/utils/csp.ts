@@ -25,7 +25,7 @@ export function prepareCSPMV3(): chrome.runtime.ManifestV3['content_security_pol
                 '*',
                 'data:',
             ],
-            'connect-src': ['*'],
+            'connect-src': ['*', 'file:'],
             'navigate-to': [
                 CSP.SELF,
                 `${HOMEPAGE_URL}/*`,

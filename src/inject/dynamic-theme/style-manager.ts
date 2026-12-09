@@ -4,7 +4,7 @@ import {removeCSSComments} from '../../utils/css-text/css-text';
 import {loadAsText} from '../../utils/network';
 import {isShadowDomSupported, isSafari, isFirefox} from '../../utils/platform';
 import {getMatchesWithOffsets} from '../../utils/text';
-import {getAbsoluteURL, isRelativeHrefOnAbsolutePath} from '../../utils/url';
+import {getAbsoluteURL, isRelativeHrefOnAbsolutePath, shouldLoadStylesheetViaBackground} from '../../utils/url';
 import {readCSSFetchCache, writeCSSFetchCache} from '../cache';
 import {watchForNodePosition, removeNode, iterateShadowHosts, addReadyStateCompleteListener} from '../utils/dom';
 import {logInfo, logWarn} from '../utils/log';
@@ -603,7 +603,9 @@ async function loadText(url: string) {
 
     const parsedURL = new URL(url);
     let text: string;
-    if (parsedURL.origin === location.origin) {
+    if (!isFirefox && shouldLoadStylesheetViaBackground(url)) {
+        text = await bgFetch({url, responseType: 'text', origin: location.origin});
+    } else if (parsedURL.origin === location.origin) {
         const forceCache = !chrome?.extension?.inIncognitoContext;
         text = await loadAsText(url, 'text/css', location.origin, forceCache);
     } else {

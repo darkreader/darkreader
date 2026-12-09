@@ -4,7 +4,7 @@ import {removeCSSComments} from '../../utils/css-text/css-text';
 import {loadAsText} from '../../utils/network';
 import {isShadowDomSupported, isSafari, isFirefox} from '../../utils/platform';
 import {getMatchesWithOffsets} from '../../utils/text';
-import {getAbsoluteURL, isRelativeHrefOnAbsolutePath, shouldLoadStylesheetViaBackground} from '../../utils/url';
+import {getAbsoluteURL, isRelativeHrefOnAbsolutePath} from '../../utils/url';
 import {readCSSFetchCache, writeCSSFetchCache} from '../cache';
 import {watchForNodePosition, removeNode, iterateShadowHosts, addReadyStateCompleteListener} from '../utils/dom';
 import {logInfo, logWarn} from '../utils/log';
@@ -18,6 +18,8 @@ import {createSheetWatcher} from './watch/sheet-changes';
 import {prepareExtendedOverrideSheet, removeExtendedOverrideSheet} from '@plus/dynamic/inject';
 
 declare const __FIREFOX_MV2__: boolean;
+declare const __CHROMIUM_MV2__: boolean;
+declare const __CHROMIUM_MV3__: boolean;
 declare const __PLUS__: boolean;
 
 declare global {
@@ -603,7 +605,10 @@ async function loadText(url: string) {
 
     const parsedURL = new URL(url);
     let text: string;
-    if (!isFirefox && shouldLoadStylesheetViaBackground(url)) {
+    // file:// URLs: Chromium extension builds route through bgFetch to bypass CORS
+    // (Chromium treats file:// origin as opaque "null", blocking fetch from content scripts).
+    // Firefox and non-extension builds (npm darkreader package) use direct loadAsText path.
+    if ((__CHROMIUM_MV2__ || __CHROMIUM_MV3__) && parsedURL.protocol === 'file:') {
         text = await bgFetch({url, responseType: 'text', origin: location.origin});
     } else if (parsedURL.origin === location.origin) {
         const forceCache = !chrome?.extension?.inIncognitoContext;

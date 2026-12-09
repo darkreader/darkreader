@@ -239,8 +239,12 @@ export function createFileLoader(): FileLoader {
             return {data};
         }
 
-        if (origin && hasTooManyFailures(origin)) {
-            return {error: new Error(`Too many failed requests for ${origin}`)};
+        // For file:// URLs, use the resource URL as failure key instead of origin
+        // (all file:// documents share opaque origin "null", which would cause
+        // failures from one document to block others)
+        const failureKey = url.startsWith('file:') ? url : origin;
+        if (failureKey && hasTooManyFailures(failureKey)) {
+            return {error: new Error(`Too many failed requests for ${failureKey}`)};
         }
 
         if (limiter.loading(url)) {
@@ -254,8 +258,8 @@ export function createFileLoader(): FileLoader {
             return {data};
         } catch (error: any) {
             limiter.failed(url, error);
-            if (origin) {
-                countRequestFailure(origin);
+            if (failureKey) {
+                countRequestFailure(failureKey);
             }
             return {error};
         }

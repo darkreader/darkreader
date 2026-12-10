@@ -60,4 +60,13 @@ describe('validateFileFetchRequest', () => {
     it('detects the FILE: protocol case-insensitively', () => {
         expect(validate({url: 'FILE:///styles/site.css', senderUrl: 'FILE:///pages/index.html'})).toEqual({allowed: true});
     });
+
+    it('treats unparseable URLs as non-file and rejects them as a sender', () => {
+        // Covers the getURLProtocol catch branch for both fields.
+        expect(validate({url: 'not a url'})).toEqual({allowed: true});
+        expect(validate({senderUrl: 'not a url'})).toEqual({
+            allowed: false,
+            error: 'file: requests only allowed from file: pages',
+        });
+    });
 });

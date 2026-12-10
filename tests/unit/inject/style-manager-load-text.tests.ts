@@ -35,6 +35,8 @@ describe('loadText production path', () => {
     const originalChromiumMV2 = global.__CHROMIUM_MV2__;
     const originalChromiumMV3 = global.__CHROMIUM_MV3__;
     const originalFirefoxMV2 = global.__FIREFOX_MV2__;
+    const originalFetch = globalThis.fetch;
+    let directFetch: jest.Mock;
 
     beforeEach(() => {
         jest.clearAllMocks();
@@ -43,6 +45,16 @@ describe('loadText production path', () => {
         global.__CHROMIUM_MV3__ = false;
         global.__FIREFOX_MV2__ = false;
         (bgFetch as jest.Mock).mockResolvedValue('body { color: red; }');
+        // If loadText regressed to a direct fetch for file: URLs, this spy runs.
+        directFetch = jest.fn().mockResolvedValue({
+            headers: {get: () => 'text/css'},
+            ok: true,
+            status: 200,
+            statusText: 'OK',
+            redirected: false,
+            text: async () => 'direct fetch',
+        });
+        (globalThis as any).fetch = directFetch;
     });
 
     afterEach(() => {
@@ -50,6 +62,7 @@ describe('loadText production path', () => {
         global.__CHROMIUM_MV2__ = originalChromiumMV2;
         global.__CHROMIUM_MV3__ = originalChromiumMV3;
         global.__FIREFOX_MV2__ = originalFirefoxMV2;
+        (globalThis as any).fetch = originalFetch;
     });
 
     it('fetches file: stylesheets through bgFetch and skips the page cache', async () => {
@@ -69,6 +82,8 @@ describe('loadText production path', () => {
         // so a file: stylesheet must neither read nor write it.
         expect(readCSSFetchCache).not.toHaveBeenCalled();
         expect(writeCSSFetchCache).not.toHaveBeenCalled();
+        // Nor may it fall back to a direct fetch of the local file.
+        expect(directFetch).not.toHaveBeenCalled();
     });
 
     it('routes uppercase FILE: URLs through bgFetch as well', async () => {
@@ -84,5 +99,6 @@ describe('loadText production path', () => {
         });
         expect(readCSSFetchCache).not.toHaveBeenCalled();
         expect(writeCSSFetchCache).not.toHaveBeenCalled();
+        expect(directFetch).not.toHaveBeenCalled();
     });
 });

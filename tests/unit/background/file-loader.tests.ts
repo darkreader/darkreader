@@ -153,6 +153,32 @@ describe('createFileLoader', () => {
             }
         });
 
+        it('starts a fresh failure count after the TTL expires', () => {
+            const key = 'file:///expiry/reset.css';
+            const now = jest.spyOn(Date, 'now');
+
+            try {
+                now.mockReturnValue(2_000_000);
+                for (let i = 0; i < FAILURE_THRESHOLD - 7; i++) {
+                    countRequestFailure(key);
+                }
+
+                now.mockReturnValue(2_000_000 + FAILURE_TTL_MS + 1);
+                countRequestFailure(key);
+                for (let i = 0; i < FAILURE_THRESHOLD - 2; i++) {
+                    countRequestFailure(key);
+                }
+
+                // Old failures must not carry over: 1 + (threshold - 2) is still below it.
+                expect(hasTooManyFailures(key)).toBe(false);
+
+                countRequestFailure(key);
+                expect(hasTooManyFailures(key)).toBe(true);
+            } finally {
+                now.mockRestore();
+            }
+        });
+
         it('caps file failure entries by evicting the oldest ones', () => {
             const oldKey = 'file:///cap/oldest.css';
 

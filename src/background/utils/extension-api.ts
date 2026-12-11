@@ -168,17 +168,10 @@ function prepareSyncStorage<T extends {[key: string]: any}>(values: T): {[key: s
         // Source: https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage/sync
         if (getSyncRecordSize(key, value) > quota) {
             const string = JSON.stringify(value);
+            const chunkLength = Math.floor((quota - key.length - 10) / 6);
             let count = 0;
-            for (let start = 0; start < string.length; count++) {
-                const partKey = getSplitKey(key, count);
-                let end = Math.min(string.length, start + quota);
-                let excess: number;
-                // Escaped characters take more space
-                while ((excess = getSyncRecordSize(partKey, string.substring(start, end)) - quota) > 0) {
-                    end -= Math.min(excess, Math.ceil((end - start) / 2));
-                }
-                prepared[partKey] = string.substring(start, end);
-                start = end;
+            for (let start = 0; start < string.length; start += chunkLength) {
+                prepared[getSplitKey(key, count++)] = string.substring(start, start + chunkLength);
             }
             prepared[key] = {
                 __meta_split_count: count,

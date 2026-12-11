@@ -86,27 +86,90 @@ export async function loadAsText(url: string, mimeType?: string, origin?: string
 
 const FAILURE_THRESHOLD = 16;
 const FAILURE_TTL = getDuration({minutes: 10});
-const failureCounters = new Map<string, number>();
-const failureExpires = new Map<string, number>();
+const MAX_FAILURE_ENTRIES = 256;
 
-export function hasTooManyFailures(origin: string): boolean {
-    const failures = failureCounters.get(origin);
+interface FailureStore {
+    counters: Map<string, number>;
+    expires: Map<string, number>;
+}
+
+// Keep file: and web (HTTP(S)) failure counters in separate stores, each with
+// its own cap. Sharing one map let many distinct local files evict still-active
+// web-origin limits (and the other way around).
+const fileFailures: FailureStore = {counters: new Map(), expires: new Map()};
+const webFailures: FailureStore = {counters: new Map(), expires: new Map()};
+
+function getFailureStore(key: string): FailureStore {
+    try {
+        if (new URL(key).protocol === 'file:') {
+            return fileFailures;
+        }
+    } catch {
+        // Not a parseable URL (e.g. the opaque origin "null"): treat as web.
+    }
+    return webFailures;
+}
+
+function cleanupExpiredFailures(store: FailureStore): void {
+    const now = Date.now();
+    for (const [key, expires] of store.expires) {
+        if (now > expires) {
+            store.expires.delete(key);
+            store.counters.delete(key);
+        }
+    }
+}
+
+function evictOldestFailures(store: FailureStore): void {
+    // Map preserves insertion order, so the first entries are the oldest.
+    while (store.counters.size > MAX_FAILURE_ENTRIES) {
+        const oldestKey = store.counters.keys().next().value;
+        if (oldestKey == null) {
+            break;
+        }
+        store.counters.delete(oldestKey);
+        store.expires.delete(oldestKey);
+    }
+}
+
+export function hasTooManyFailures(key: string): boolean {
+    const store = getFailureStore(key);
+    const failures = store.counters.get(key);
     if (failures == null) {
         return false;
     }
-    if (Date.now() > (failureExpires.get(origin) ?? 0)) {
-        failureCounters.delete(origin);
-        failureExpires.delete(origin);
+    if (Date.now() > (store.expires.get(key) ?? 0)) {
+        store.counters.delete(key);
+        store.expires.delete(key);
         return false;
     }
     return failures >= FAILURE_THRESHOLD;
 }
 
-export function countRequestFailure(origin: string): void {
+export function countRequestFailure(key: string): void {
+    const store = getFailureStore(key);
     const now = Date.now();
-    const expires = failureExpires.get(origin) ?? 0;
-    failureCounters.set(origin, now > expires ? 1 : (failureCounters.get(origin) ?? 0) + 1);
-    failureExpires.set(origin, now + FAILURE_TTL);
+    const expires = store.expires.get(key) ?? 0;
+    store.counters.set(key, now > expires ? 1 : (store.counters.get(key) ?? 0) + 1);
+    store.expires.set(key, now + FAILURE_TTL);
+
+    // Prevent unbounded growth per store: drop expired entries, then evict the
+    // oldest ones if still over the cap (e.g. many distinct file:// URLs).
+    if (store.counters.size > MAX_FAILURE_ENTRIES) {
+        cleanupExpiredFailures(store);
+        evictOldestFailures(store);
+    }
+}
+
+/**
+ * Determines if a stylesheet should be routed through background script.
+ * Exported for testing.
+ */
+export function shouldRouteViaBackground(protocol: string, isChromiumBuild: boolean): boolean {
+    // file:// URLs: Chromium extension builds route through bgFetch to bypass CORS
+    // (Chromium treats file:// origin as opaque "null", blocking fetch from content scripts).
+    // Firefox and non-extension builds (npm darkreader package) use direct loadAsText path.
+    return isChromiumBuild && protocol === 'file:';
 }
 
 const MAX_CORS_HOSTS = 16;

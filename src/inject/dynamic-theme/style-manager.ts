@@ -1,7 +1,7 @@
 import type {Theme} from '../../definitions';
 import {forEach} from '../../utils/array';
 import {removeCSSComments} from '../../utils/css-text/css-text';
-import {loadAsText} from '../../utils/network';
+import {loadAsText, shouldRouteViaBackground} from '../../utils/network';
 import {isShadowDomSupported, isSafari, isFirefox} from '../../utils/platform';
 import {getMatchesWithOffsets} from '../../utils/text';
 import {getAbsoluteURL, isRelativeHrefOnAbsolutePath} from '../../utils/url';
@@ -18,6 +18,8 @@ import {createSheetWatcher} from './watch/sheet-changes';
 import {prepareExtendedOverrideSheet, removeExtendedOverrideSheet} from '@plus/dynamic/inject';
 
 declare const __FIREFOX_MV2__: boolean;
+declare const __CHROMIUM_MV2__: boolean;
+declare const __CHROMIUM_MV3__: boolean;
 declare const __PLUS__: boolean;
 
 declare global {
@@ -591,9 +593,18 @@ function getCSSImportURL(importDeclaration: string) {
     return getCSSURLValue(importDeclaration.substring(7).trim().replace(/;$/, '').replace(/screen$/, ''));
 }
 
-async function loadText(url: string) {
+export async function loadText(url: string) {
     if (url.startsWith('data:')) {
         return await (await fetch(url)).text();
+    }
+
+    const parsedURL = new URL(url);
+    const isChromiumBuild = __CHROMIUM_MV2__ || __CHROMIUM_MV3__;
+
+    // Security: file:// URLs bypass page cache to prevent cross-origin leakage
+    // (file:// pages have "null" origin, cache could be read by other file:// pages)
+    if (shouldRouteViaBackground(parsedURL.protocol, isChromiumBuild)) {
+        return await bgFetch({url, responseType: 'text', mimeType: 'text/css', origin: location.origin});
     }
 
     const cache = readCSSFetchCache(url);
@@ -601,7 +612,6 @@ async function loadText(url: string) {
         return cache;
     }
 
-    const parsedURL = new URL(url);
     let text: string;
     if (parsedURL.origin === location.origin) {
         const forceCache = !chrome?.extension?.inIncognitoContext;

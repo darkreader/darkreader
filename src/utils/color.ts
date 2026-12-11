@@ -1,3 +1,4 @@
+import {clamp} from './math';
 import {evalMath} from './math-eval';
 import {isSystemDarkModeEnabled} from './media-query';
 import {getParenthesesRange} from './text';
@@ -194,6 +195,13 @@ export function parse($color: string): RGBA | null {
 
     if (c === 'transparent') {
         return {r: 0, g: 0, b: 0, a: 0};
+    }
+
+    if (c.startsWith('color(srgb ') && c.endsWith(')')) {
+        const srgb = parseSRGBColor(c);
+        if (srgb) {
+            return srgb;
+        }
     }
 
     if (
@@ -671,19 +679,132 @@ export function getSRGBLightness(r: number, g: number, b: number): number {
     return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
 }
 
-let canvas: HTMLCanvasElement;
-let context: CanvasRenderingContext2D;
+const numberMatch = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?$/i;
 
-function domParseColor($color: string) {
+function parseSRGBComponent(token: string): number | null {
+    if (token === 'none' || token === 'calc(nan)' || token === 'calc(-infinity)') {
+        return 0;
+    }
+    if (token === 'calc(infinity)') {
+        return 1;
+    }
+    const isPercent = token.endsWith('%');
+    const numStr = isPercent ? token.slice(0, -1) : token;
+    if (!numberMatch.test(numStr)) {
+        return null;
+    }
+    let value = parseFloat(numStr);
+    if (isPercent) {
+        value /= 100;
+    }
+    return clamp(value, 0, 1);
+}
+
+function parseSRGBColor($color: string): RGBA | null {
+    const body = $color.slice('color(srgb '.length, -1).trim();
+    const slashParts = body.split('/');
+    if (slashParts.length > 2) {
+        return null;
+    }
+    const rgbParts = slashParts[0].trim().split(/\s+/);
+    if (rgbParts.length !== 3) {
+        return null;
+    }
+    const r = parseSRGBComponent(rgbParts[0]);
+    const g = parseSRGBComponent(rgbParts[1]);
+    const b = parseSRGBComponent(rgbParts[2]);
+    if (r == null || g == null || b == null) {
+        return null;
+    }
+    let a = 1;
+    if (slashParts.length === 2) {
+        const parsedAlpha = parseSRGBComponent(slashParts[1].trim());
+        if (parsedAlpha == null) {
+            return null;
+        }
+        a = parsedAlpha;
+    }
+    return {
+        r: Math.round(r * 255),
+        g: Math.round(g * 255),
+        b: Math.round(b * 255),
+        a,
+    };
+}
+
+function parseSerializedColor(serialized: string): RGBA | null {
+    const c = serialized.trim().toLowerCase();
+    if (c.match(hexMatch)) {
+        return parseHex(c);
+    }
+    if (c.match(rgbMatch)) {
+        return parseRGB(c);
+    }
+    if (c.startsWith('color(srgb ') && c.endsWith(')')) {
+        return parseSRGBColor(c);
+    }
+    return null;
+}
+
+function resolveCanvasFillStyle(ctx: CanvasRenderingContext2D, color: string): string | null {
+    ctx.fillStyle = '#000000';
+    const black = ctx.fillStyle;
+    ctx.fillStyle = color;
+    const fromBlack = ctx.fillStyle;
+    if (typeof fromBlack === 'string' && fromBlack !== black) {
+        return fromBlack;
+    }
+    ctx.fillStyle = '#ffffff';
+    const white = ctx.fillStyle;
+    ctx.fillStyle = color;
+    const fromWhite = ctx.fillStyle;
+    if (typeof fromWhite === 'string' && fromWhite !== white) {
+        return fromWhite;
+    }
+    return null;
+}
+
+let context: CanvasRenderingContext2D | null;
+
+function domParseColor($color: string): RGBA | null {
+    if (typeof document === 'undefined') {
+        return null;
+    }
     if (!context) {
-        canvas = document.createElement('canvas');
+        const canvas = document.createElement('canvas');
         canvas.width = 1;
         canvas.height = 1;
-        context = canvas.getContext('2d', {willReadFrequently: true})!;
+        context = canvas.getContext('2d', {willReadFrequently: true});
     }
-    context.fillStyle = $color;
+    if (!context) {
+        return null;
+    }
+    const serialized = resolveCanvasFillStyle(context, $color);
+    if (!serialized) {
+        return null;
+    }
+    const parsed = parseSerializedColor(serialized);
+    if (parsed) {
+        return parsed;
+    }
+    // Convert non-sRGB CSS Color 4/5 values (e.g. lab(), oklch(), color(display-p3 ...))
+    // to sRGB via fillStyle serialization instead of getImageData(), which is perturbed
+    // by browser canvas fingerprinting protections (e.g. Brave farbling, Firefox RFP).
+    const srgbSerialized = resolveCanvasFillStyle(context, `color-mix(in srgb, ${serialized} 100%, transparent)`);
+    if (srgbSerialized) {
+        const parsedSRGB = parseSerializedColor(srgbSerialized);
+        if (parsedSRGB) {
+            return parsedSRGB;
+        }
+    }
+    context.clearRect(0, 0, 1, 1);
+    context.fillStyle = serialized;
     context.fillRect(0, 0, 1, 1);
     const d = context.getImageData(0, 0, 1, 1).data;
-    const color = `rgba(${d[0]}, ${d[1]}, ${d[2]}, ${(d[3] / 255).toFixed(2)})`;
-    return parseRGB(color);
+    return {
+        r: d[0],
+        g: d[1],
+        b: d[2],
+        a: Number((d[3] / 255).toFixed(2)),
+    };
 }

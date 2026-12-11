@@ -2,6 +2,7 @@ import '../support/polyfills';
 import type {DynamicThemeFix} from '../../../src/definitions';
 import {DEFAULT_THEME} from '../../../src/defaults';
 import {createOrUpdateDynamicTheme, removeDynamicTheme} from '../../../src/inject/dynamic-theme';
+import {clearColorCache} from '../../../src/utils/color';
 import {multiline} from '../support/test-utils';
 
 const theme = {
@@ -151,5 +152,55 @@ describe('COLOR PARSING', () => {
         createOrUpdateDynamicTheme({...theme, darkSchemeBackgroundColor: '#111213'}, fixes, false);
         const secondColor = getComputedStyle(h1).backgroundColor;
         expect(secondColor).toBe('rgb(17, 18, 19)');
+    });
+
+    it('should modify CSS Color 4/5 functions without canvas getImageData readout', () => {
+        clearColorCache();
+        const originalGetImageData = CanvasRenderingContext2D.prototype.getImageData;
+        let getImageDataCalls = 0;
+        CanvasRenderingContext2D.prototype.getImageData = function () {
+            getImageDataCalls++;
+            return new ImageData(new Uint8ClampedArray([255, 254, 254, 255]), 1, 1);
+        };
+
+        try {
+            container.innerHTML = multiline(
+                '<style>',
+                '    .lab-white { background-color: lab(100% 0 0); }',
+                '    .lab-black { background-color: lab(0% 0 0); }',
+                '    .oklch-white { background-color: oklch(1 0 0); }',
+                '    .oklab-white { background-color: oklab(1 0 0); }',
+                '    .lab-alpha { background-color: lab(100% 0 0 / 0.5); }',
+                '    .hwb-green { background-color: hwb(120 20% 30%); }',
+                '    .p3-red { background-color: color(display-p3 1 0 0); }',
+                '    .mix-white { background-color: color-mix(in oklch, white 50%, white 50%); }',
+                '    .hex-control { background-color: #ffffff; }',
+                '</style>',
+                '<div class="lab-white">lab</div>',
+                '<div class="lab-black">lab-black</div>',
+                '<div class="oklch-white">oklch</div>',
+                '<div class="oklab-white">oklab</div>',
+                '<div class="lab-alpha">lab-alpha</div>',
+                '<div class="hwb-green">hwb</div>',
+                '<div class="p3-red">p3-red</div>',
+                '<div class="mix-white">mix-white</div>',
+                '<div class="hex-control">hex</div>',
+            );
+            createOrUpdateDynamicTheme(theme, null, false);
+
+            const expectedNeutralBg = getComputedStyle(container.querySelector('.hex-control')!).backgroundColor;
+            expect(expectedNeutralBg).toBe('rgb(24, 26, 27)');
+            expect(getComputedStyle(container.querySelector('.lab-white')!).backgroundColor).toBe(expectedNeutralBg);
+            expect(getComputedStyle(container.querySelector('.lab-black')!).backgroundColor).toBe('rgb(0, 0, 0)');
+            expect(getComputedStyle(container.querySelector('.oklch-white')!).backgroundColor).toBe(expectedNeutralBg);
+            expect(getComputedStyle(container.querySelector('.oklab-white')!).backgroundColor).toBe(expectedNeutralBg);
+            expect(getComputedStyle(container.querySelector('.lab-alpha')!).backgroundColor).toBe('rgba(24, 26, 27, 0.5)');
+            expect(getComputedStyle(container.querySelector('.hwb-green')!).backgroundColor).toBe('rgb(41, 143, 41)');
+            expect(getComputedStyle(container.querySelector('.p3-red')!).backgroundColor).toBe('rgb(204, 0, 0)');
+            expect(getComputedStyle(container.querySelector('.mix-white')!).backgroundColor).toBe(expectedNeutralBg);
+            expect(getImageDataCalls).toBe(0);
+        } finally {
+            CanvasRenderingContext2D.prototype.getImageData = originalGetImageData;
+        }
     });
 });

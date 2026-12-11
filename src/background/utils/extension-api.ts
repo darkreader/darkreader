@@ -62,8 +62,8 @@ export async function readSyncStorage<T extends {[key: string]: any}>(defaults: 
 
                 let string = '';
                 for (let i = 0; i < metaKeysCount; i++) {
-                    string += sync[`${key}_${i.toString(36)}`];
-                    delete sync[`${key}_${i.toString(36)}`];
+                    string += sync[getSplitKey(key, i)];
+                    delete sync[getSplitKey(key, i)];
                 }
                 try {
                     sync[key] = JSON.parse(string);
@@ -100,7 +100,14 @@ export async function readLocalStorage<T extends {[key: string]: any}>(defaults:
                 return;
             }
 
-            chrome.storage.local.get(null, (all: any) => {
+            const partKeys: string[] = [];
+            for (const key of splitKeys) {
+                for (let i = 0; i < local[key].__meta_split_count; i++) {
+                    partKeys.push(getSplitKey(key, i));
+                }
+            }
+
+            chrome.storage.local.get(partKeys, (parts: any) => {
                 if (chrome.runtime.lastError) {
                     console.error(chrome.runtime.lastError.message);
                     for (const key of splitKeys) {
@@ -111,18 +118,10 @@ export async function readLocalStorage<T extends {[key: string]: any}>(defaults:
                 }
 
                 const repaired: {[key: string]: any} = {};
-                const stale: string[] = [];
                 for (const key of splitKeys) {
-                    const count = all[key] && all[key].__meta_split_count;
-                    if (!count) {
-                        local[key] = defaults[key];
-                        repaired[key] = defaults[key];
-                        continue;
-                    }
                     let string = '';
-                    for (let i = 0; i < count; i++) {
-                        string += all[`${key}_${i.toString(36)}`];
-                        stale.push(`${key}_${i.toString(36)}`);
+                    for (let i = 0; i < local[key].__meta_split_count; i++) {
+                        string += parts[getSplitKey(key, i)];
                     }
                     try {
                         local[key] = JSON.parse(string);
@@ -137,11 +136,7 @@ export async function readLocalStorage<T extends {[key: string]: any}>(defaults:
                     if (chrome.runtime.lastError) {
                         console.error(chrome.runtime.lastError.message);
                     }
-                    if (stale.length === 0) {
-                        resolve(local as T);
-                        return;
-                    }
-                    chrome.storage.local.remove(stale, () => {
+                    chrome.storage.local.remove(partKeys, () => {
                         if (chrome.runtime.lastError) {
                             console.error(chrome.runtime.lastError.message);
                         }
@@ -151,6 +146,10 @@ export async function readLocalStorage<T extends {[key: string]: any}>(defaults:
             });
         });
     });
+}
+
+function getSplitKey(key: string, index: number): string {
+    return `${key}_${index.toString(36)}`;
 }
 
 // Record size as measured by the browser
@@ -171,7 +170,7 @@ function prepareSyncStorage<T extends {[key: string]: any}>(values: T): {[key: s
             const string = JSON.stringify(value);
             let count = 0;
             for (let start = 0; start < string.length; count++) {
-                const partKey = `${key}_${count.toString(36)}`;
+                const partKey = getSplitKey(key, count);
                 let end = Math.min(string.length, start + quota);
                 let excess: number;
                 // Escaped characters take more space
@@ -227,7 +226,7 @@ export async function writeSyncStorage<T extends {[key: string]: any}>(values: T
         const prevCount = prevCounts[key] ?? 0;
         const count = (packaged[key] && packaged[key].__meta_split_count) || 0;
         for (let i = count; i < prevCount; i++) {
-            stale.push(`${key}_${i.toString(36)}`);
+            stale.push(getSplitKey(key, i));
         }
     }
     if (stale.length > 0) {

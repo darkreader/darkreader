@@ -28,7 +28,7 @@ export function getMockData(override = {} as Partial<ExtensionData>): ExtensionD
             customThemes: [],
             enabledFor: [],
             enabledForLight: [],
-    disabledForLight: [],
+            disabledForLight: [],
             disabledFor: [],
             syncSitesFixes: false,
             enableContextMenus: false,

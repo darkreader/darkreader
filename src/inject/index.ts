@@ -9,6 +9,7 @@ import {activateTheme} from '@plus/utils/theme';
 import {writeEnabledForHost} from './cache';
 import {runDarkThemeDetector, runLightThemeDetector, stopDarkThemeDetector} from './detector';
 import {createOrUpdateDynamicTheme, removeDynamicTheme, cleanDynamicThemeCache} from './dynamic-theme';
+import {getThemeDiagnostics, recordThemeDiagnostic} from './utils/theme-diagnostics';
 import {collectCSS} from './dynamic-theme/css-collection';
 import {createOrUpdateStyle, removeStyle} from './style';
 import {createOrUpdateSVGFilter, removeSVGFilter} from './svg-filter';
@@ -94,7 +95,11 @@ function sendMessage(message: MessageCStoBG | MessageCStoUI): true | undefined {
     }
 }
 
-function onMessage(message: MessageBGtoCS | MessageUItoCS | DebugMessageBGtoCS) {
+function onMessage(message: MessageBGtoCS | MessageUItoCS | DebugMessageBGtoCS, _sender?: chrome.runtime.MessageSender, sendResponse?: (response: unknown) => void) {
+    if (message.type === MessageTypeUItoCS.EXPORT_THEME_DIAGNOSTICS) {
+        sendResponse?.(getThemeDiagnostics());
+        return;
+    }
     if (__DEBUG__ && message.type === DebugMessageTypeBGtoCS.RELOAD) {
         logWarn('Cleaning up before update');
         cleanup();
@@ -183,8 +188,14 @@ function onMessage(message: MessageBGtoCS | MessageUItoCS | DebugMessageBGtoCS) 
             stopDarkThemeDetector();
             const revision = ++themeRevision;
             const {theme, fixes, isIFrame, detectDarkTheme, detectorHints} = message.data;
+            recordThemeDiagnostic('configuration', {mode: theme.mode, lightenDarkTheme: theme.lightenDarkTheme, detectDarkTheme, isIFrame, engine: theme.engine, systemDark: isSystemDarkModeEnabled()});
             removeStyle();
             removeSVGFilter();
+            if (theme.mode === 0 && detectDarkTheme) {
+                // Classify the native document, including shadow/adopted styles,
+                // without retaining overrides from the previous scheme.
+                removeDynamicTheme();
+            }
             if (!detectDarkTheme || (theme.mode === 1 && detectorHints?.length > 0)) {
                 createOrUpdateDynamicTheme(theme, fixes, isIFrame);
             }
@@ -196,7 +207,7 @@ function onMessage(message: MessageBGtoCS | MessageUItoCS | DebugMessageBGtoCS) 
                         return;
                     }
                     if (theme.mode === 0) {
-                        sendMessage({type: MessageTypeCStoBG.LIGHT_MODE_DETECTED, scriptId, data: {hasDarkTheme}});
+                        recordThemeDiagnostic('light-mode-decision', {hasDarkTheme, action: hasDarkTheme ? 'apply-conversion' : 'remove-theme'});
                         if (hasDarkTheme) {
                             createOrUpdateDynamicTheme({...theme, lightenDarkTheme: true}, fixes, isIFrame);
                             writeEnabledForHost(true);
@@ -204,6 +215,7 @@ function onMessage(message: MessageBGtoCS | MessageUItoCS | DebugMessageBGtoCS) 
                             removeDynamicTheme();
                             writeEnabledForHost(false);
                         }
+                        sendMessage({type: MessageTypeCStoBG.LIGHT_MODE_DETECTED, scriptId, data: {hasDarkTheme}});
                         return;
                     }
                     if (hasDarkTheme) {
@@ -226,6 +238,7 @@ function onMessage(message: MessageBGtoCS | MessageUItoCS | DebugMessageBGtoCS) 
             break;
         case MessageTypeBGtoCS.UNSUPPORTED_SENDER:
         case MessageTypeBGtoCS.CLEAN_UP:
+            recordThemeDiagnostic('cleanup', {reason: 'background-request'});
             themeRevision++;
             removeStyle();
             removeSVGFilter();

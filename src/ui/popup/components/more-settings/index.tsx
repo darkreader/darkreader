@@ -6,7 +6,8 @@ import {isFirefox} from '../../../../utils/platform';
 import {isURLInList} from '../../../../utils/url';
 import {Button, Toggle} from '../../../controls';
 import {SettingsIcon} from '../../../icons';
-import {openExtensionPage} from '../../../utils';
+import {MessageTypeUItoCS} from '../../../../utils/message';
+import {openExtensionPage, saveFile} from '../../../utils';
 import CustomSettingsToggle from '../custom-settings-toggle';
 import EngineSwitch from '../engine-switch';
 import FontSettings from '../font-settings';
@@ -27,6 +28,26 @@ export default function MoreSettings({data, actions, fonts}: ExtWrapper & {fonts
         } else {
             actions.setTheme(config);
         }
+    }
+
+    function exportDiagnostics() {
+        if (tab.id == null) {
+            return;
+        }
+        chrome.tabs.sendMessage(tab.id, {type: MessageTypeUItoCS.EXPORT_THEME_DIAGNOSTICS}, {frameId: 0}, (result) => {
+            const error = chrome.runtime.lastError;
+            const report = {
+                version: chrome.runtime.getManifest().version,
+                automation: data.settings.automation,
+                effectiveMode: tab.effectiveMode,
+                lightModeDetection: tab.lightModeDetection,
+                darkThemeDetected: tab.isDarkThemeDetected,
+                isInDarkList: tab.isInDarkList,
+                content: result ?? null,
+                error: error?.message,
+            };
+            saveFile('DarkReader-diagnostico.json', JSON.stringify(report, null, 2));
+        });
     }
 
     return (
@@ -66,6 +87,9 @@ export default function MoreSettings({data, actions, fonts}: ExtWrapper & {fonts
                     </p>
                 </div>
             ) : null}
+            <div class="more-settings__section">
+                <Button onclick={exportDiagnostics}>Exportar diagnóstico da aba</Button>
+            </div>
             <div class="more-settings__section">
                 <Button onclick={openSettings} class="more-settings__settings-button">
                     <span class="more-settings__settings-button__wrapper">

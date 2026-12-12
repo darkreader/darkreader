@@ -62,11 +62,11 @@ export function getSiteToggleMessage(props: ExtWrapper) {
                 getLocalMessage('light_page_preserved')
                 : (tab.effectiveMode === 0) && tab.lightModeDetection === true ?
                     getLocalMessage('dark_page_lightened')
-            : tab.isInDarkList ?
-                getLocalMessage('dark_site_excluded')
-                : tab.isDarkThemeDetected ?
-                    getLocalMessage('dark_theme_detected')
-                    : getLocalMessage('configure_site_toggle');
+                    : tab.isInDarkList ?
+                        getLocalMessage('dark_site_excluded')
+                        : tab.isDarkThemeDetected ?
+                            getLocalMessage('dark_theme_detected')
+                            : getLocalMessage('configure_site_toggle');
 }
 
 function Header(props: HeaderProps) {

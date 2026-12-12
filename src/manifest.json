@@ -62,5 +62,9 @@
         "switchEngine": {
             "description": "__MSG_theme_generation_mode__"
         }
+    },
+    "options_ui": {
+        "page": "ui/options/index.html",
+        "open_in_tab": true
     }
 }

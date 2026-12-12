@@ -54,7 +54,7 @@ test('Settings Validation', () => {
 
     const wonkySet = {
         enabledForLight: [],
-    disabledForLight: [],
+        disabledForLight: [],
         schemeVersion: 'x',
         enabled: '',
         fetchNews: null as boolean | null,
@@ -187,7 +187,7 @@ test('Settings Validation', () => {
         disabledFor: ['a.com', 'b.com'],
         enabledFor: ['c.com'],
         enabledForLight: [],
-    disabledForLight: [],
+        disabledForLight: [],
         enabledByDefault: false,
         changeBrowserTheme: true,
         syncSettings: false,

@@ -61,5 +61,6 @@ export enum MessageTypeCStoUI {
 }
 
 export enum MessageTypeUItoCS {
+    EXPORT_THEME_DIAGNOSTICS = 'ui-cs-export-theme-diagnostics',
     EXPORT_CSS = 'ui-cs-export-css'
 }

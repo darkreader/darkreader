@@ -631,15 +631,20 @@ export class Extension {
         }
 
         if (Extension.getEffectiveMode(url) === 0) {
-            const forced = isURLInList(url, settings.enabledForLight);
-            if (!settings.enabledByDefault || tab.lightModeDetection === false) {
-                Extension.changeSettings({enabledForLight: getToggledList(settings.enabledForLight)}, true);
+            const isHostEntry = (entry: string) => entry === host || (host.startsWith('www.') && entry === host.substring(4));
+            const enabledForLight = settings.enabledForLight.filter((entry) => !isHostEntry(entry));
+            const disabledForLight = settings.disabledForLight.filter((entry) => !isHostEntry(entry));
+            const isActive = tab.lightModeDetection !== false && isURLEnabled(url, {
+                ...settings,
+                enabledFor: settings.enabledForLight,
+                disabledFor: settings.disabledForLight,
+            }, tab);
+            if (isActive) {
+                disabledForLight.push(host);
             } else {
-                Extension.changeSettings({
-                    enabledForLight: forced ? getToggledList(settings.enabledForLight) : settings.enabledForLight,
-                    disabledForLight: getToggledList(settings.disabledForLight),
-                }, true);
+                enabledForLight.push(host);
             }
+            Extension.changeSettings({enabledForLight, disabledForLight}, true);
             return;
         }
         const darkThemeDetected = settings.enabledByDefault && settings.detectDarkTheme && tab.isDarkThemeDetected;

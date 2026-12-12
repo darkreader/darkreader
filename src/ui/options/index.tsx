@@ -1,4 +1,5 @@
 import {m} from 'malevic';
+import {showStartupError} from '../startup-error';
 import {sync} from 'malevic/dom';
 
 import type {ExtensionData, DebugMessageBGtoCS, DebugMessageBGtoUI} from '../../definitions';
@@ -28,7 +29,7 @@ async function start(): Promise<void> {
 document.documentElement.classList.toggle('mobile', isMobile);
 document.documentElement.classList.toggle('firefox', isFirefox);
 
-start();
+start().catch(showStartupError);
 
 declare const __DEBUG__: boolean;
 if (__DEBUG__) {

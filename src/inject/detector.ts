@@ -2,7 +2,50 @@ import type {DetectorHint} from '../definitions';
 import {getSRGBLightness, parseColorWithCache} from '../utils/color';
 import {isSystemDarkModeEnabled} from '../utils/media-query';
 
+import {recordThemeDiagnostic} from './utils/theme-diagnostics';
+
 const COLOR_SCHEME_META_SELECTOR = 'meta[name="color-scheme"]';
+
+function hasNativeDarkBackground(): boolean {
+    let dark = 0;
+    let light = 0;
+    const columns = 4;
+    const rows = 4;
+    for (let row = 0; row < rows; row++) {
+        for (let column = 0; column < columns; column++) {
+            let element: Element | null = document.elementFromPoint((column + 0.5) * innerWidth / columns, (row + 0.5) * innerHeight / rows);
+            if (!element || element.closest('img, video, canvas, svg')) {
+                continue;
+            }
+            let brightness = 0;
+            let remainingAlpha = 1;
+            // Resolve transparent samples against their real ancestor backgrounds.
+            while (element && remainingAlpha > 0.01) {
+                const color = parseColorWithCache(getComputedStyle(element).backgroundColor);
+                if (color) {
+                    const alpha = color.a ?? 1;
+                    brightness += remainingAlpha * alpha * getSRGBLightness(color.r, color.g, color.b);
+                    remainingAlpha *= 1 - alpha;
+                }
+                const parent: Element | null = element.parentElement;
+                if (parent) {
+                    element = parent;
+                } else {
+                    const root = element.getRootNode();
+                    element = root instanceof ShadowRoot ? root.host : null;
+                }
+            }
+            brightness += remainingAlpha;
+            if (brightness < 0.5) {
+                dark++;
+            } else {
+                light++;
+            }
+        }
+    }
+    recordThemeDiagnostic('background-samples', {dark, light});
+    return dark > light;
+}
 
 function hasBuiltInDarkTheme() {
     const rootStyle = getComputedStyle(document.documentElement);
@@ -32,6 +75,7 @@ function hasBuiltInDarkTheme() {
                 return false;
             }
             if (bgColor.r === 24 && bgColor.g === 26 && bgColor.b === 27) {
+                recordThemeDiagnostic('visual-rejection', {reason: 'legacy-darkreader-color', tag: element.tagName, background: style.backgroundColor});
                 // For some websites changes to CSSStyleSheet.disabled and HTMLStyleElement.textContent
                 // are not being applied synchronously. For example https://zorin.com/
                 // Probably a browser bug. Treat as not having a dark theme.
@@ -40,6 +84,7 @@ function hasBuiltInDarkTheme() {
             if (bgColor.a === 1) {
                 const bgLightness = getSRGBLightness(bgColor.r, bgColor.g, bgColor.b);
                 if (bgLightness > 0.6) {
+                    recordThemeDiagnostic('visual-rejection', {reason: 'light-sample', tag: element.tagName, background: style.backgroundColor, color: style.color});
                     return false;
                 }
             } else {
@@ -49,6 +94,7 @@ function hasBuiltInDarkTheme() {
                 }
                 const textLightness = getSRGBLightness(textColor.r, textColor.g, textColor.b);
                 if (textLightness < 0.4) {
+                    recordThemeDiagnostic('visual-rejection', {reason: 'dark-text-transparent-background', tag: element.tagName, background: style.backgroundColor, color: style.color});
                     return false;
                 }
             }
@@ -100,9 +146,10 @@ function getDeclaredDarkTheme(): boolean | null {
     return null;
 }
 
-function runCheck(callback: (hasDarkTheme: boolean) => void) {
+function runCheck(callback: (hasDarkTheme: boolean) => void, lightMode = false) {
     const declared = getDeclaredDarkTheme();
     if (declared != null) {
+        recordThemeDiagnostic('classification', {hasDarkTheme: declared, source: 'declared-theme'});
         callback(declared);
         return;
     }
@@ -117,7 +164,19 @@ function runCheck(callback: (hasDarkTheme: boolean) => void) {
     let darkThemeDetected: boolean;
     try {
         drSheets.forEach((sheet) => sheet.disabled = true);
-        darkThemeDetected = hasBuiltInDarkTheme();
+        darkThemeDetected = lightMode ? hasNativeDarkBackground() : hasBuiltInDarkTheme();
+        const root = getComputedStyle(document.documentElement);
+        const body = document.body ? getComputedStyle(document.body) : null;
+        recordThemeDiagnostic('classification', {
+            hasDarkTheme: darkThemeDetected,
+            source: 'visual',
+            rootBackground: root.backgroundColor,
+            rootColor: root.color,
+            rootScheme: root.colorScheme,
+            bodyBackground: body?.backgroundColor,
+            bodyColor: body?.color,
+            overrideSheets: drSheets.length,
+        });
     } finally {
         drSheets.forEach((sheet, index) => sheet.disabled = previousStates[index]);
     }
@@ -165,7 +224,7 @@ function canCheckForStyle() {
     return false;
 }
 
-export function runDarkThemeDetector(callback: (hasDarkTheme: boolean) => void, hints: DetectorHint[] | null): void {
+export function runDarkThemeDetector(callback: (hasDarkTheme: boolean) => void, hints: DetectorHint[] | null, lightMode = false): void {
     stopDarkThemeDetector();
     if (hints && hints.length > 0) {
         const hint = hints[0];
@@ -182,14 +241,14 @@ export function runDarkThemeDetector(callback: (hasDarkTheme: boolean) => void, 
     }
 
     if (canCheckForStyle() || document.readyState === 'complete') {
-        runCheck(callback);
+        runCheck(callback, lightMode);
         return;
     }
 
     observer = new MutationObserver(() => {
         if (canCheckForStyle()) {
             stopInitialThemeDetection();
-            runCheck(callback);
+            runCheck(callback, lightMode);
         }
     });
     observer.observe(document.documentElement, {childList: true, subtree: true});
@@ -198,7 +257,7 @@ export function runDarkThemeDetector(callback: (hasDarkTheme: boolean) => void, 
         readyStateListener = () => {
             if (document.readyState === 'complete') {
                 stopInitialThemeDetection();
-                runCheck(callback);
+                runCheck(callback, lightMode);
             }
         };
         // readystatechange event is not cancellable and does not bubble
@@ -208,6 +267,7 @@ export function runDarkThemeDetector(callback: (hasDarkTheme: boolean) => void, 
 
 let lightThemeObserver: MutationObserver | null = null;
 let lightThemeTimer: ReturnType<typeof setTimeout> | null = null;
+let stopLightThemeEvents: (() => void) | null = null;
 
 export function runLightThemeDetector(callback: (hasDarkTheme: boolean) => void): void {
     let previous: boolean | undefined;
@@ -217,7 +277,41 @@ export function runLightThemeDetector(callback: (hasDarkTheme: boolean) => void)
             callback(hasDarkTheme);
         }
     };
-    runDarkThemeDetector(report, null);
+    runDarkThemeDetector(report, null, true);
+    const settlingChecks = new Set<ReturnType<typeof setTimeout>>();
+    const recheckAfterThemeChange = () => {
+        settlingChecks.forEach(clearTimeout);
+        settlingChecks.clear();
+        // CSS media rules and website scripts can settle after the system event.
+        // Use a bounded set of checks, never a persistent polling loop.
+        for (const delay of [100, 400, 1000]) {
+            const timer = setTimeout(() => {
+                settlingChecks.delete(timer);
+                runCheck(report, true);
+            }, delay);
+            settlingChecks.add(timer);
+        }
+    };
+    const systemScheme = matchMedia('(prefers-color-scheme: dark)');
+    systemScheme.addEventListener('change', recheckAfterThemeChange);
+    const onStyleLoad = (event: Event) => {
+        if (event.target instanceof HTMLLinkElement && event.target.rel === 'stylesheet') {
+            recheckAfterThemeChange();
+        }
+    };
+    const onClick = () => recordThemeDiagnostic('page-interaction', {type: 'click'});
+    document.addEventListener('click', onClick, {passive: true, capture: true});
+    document.addEventListener('load', onStyleLoad, true);
+    document.addEventListener('DOMContentLoaded', recheckAfterThemeChange);
+    stopLightThemeEvents = () => {
+        settlingChecks.forEach(clearTimeout);
+        settlingChecks.clear();
+        systemScheme.removeEventListener('change', recheckAfterThemeChange);
+        document.removeEventListener('click', onClick, true);
+        document.removeEventListener('load', onStyleLoad, true);
+        document.removeEventListener('DOMContentLoaded', recheckAfterThemeChange);
+    };
+    recheckAfterThemeChange();
     // Websites can react to a system change after our first classification.
     // Watch their theme attributes instead of retaining that initial result.
     lightThemeObserver = new MutationObserver(() => {
@@ -226,7 +320,7 @@ export function runLightThemeDetector(callback: (hasDarkTheme: boolean) => void)
         }
         lightThemeTimer = setTimeout(() => {
             lightThemeTimer = null;
-            runCheck(report);
+            runCheck(report, true);
         }, 100);
     });
     const options = {attributes: true, attributeFilter: ['class', 'style', 'dark', 'data-theme', 'data-color-mode', 'data-dark-theme']};
@@ -237,6 +331,8 @@ export function runLightThemeDetector(callback: (hasDarkTheme: boolean) => void)
 }
 
 export function stopDarkThemeDetector(): void {
+    stopLightThemeEvents?.();
+    stopLightThemeEvents = null;
     lightThemeObserver?.disconnect();
     lightThemeObserver = null;
     if (lightThemeTimer != null) {

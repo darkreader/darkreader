@@ -1,4 +1,5 @@
 import {m} from 'malevic';
+import {showStartupError} from '../startup-error';
 import {sync} from 'malevic/dom';
 
 import type {ExtensionData, ExtensionActions, DebugMessageBGtoCS, DebugMessageBGtoUI} from '../../definitions';
@@ -63,7 +64,7 @@ async function start() {
     connector.subscribeToChanges((data) => renderBody(data, fonts, installation, connector));
 }
 
-window.addEventListener('load', start);
+window.addEventListener('load', () => start().catch(showStartupError));
 
 document.documentElement.classList.toggle('mobile', isMobile);
 document.documentElement.classList.toggle('firefox', isFirefox);

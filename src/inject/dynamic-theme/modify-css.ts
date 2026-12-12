@@ -14,6 +14,7 @@ import {cssURLRegex, getCSSURLValue, getCSSBaseBath, getRuleMediaText} from './c
 import type {ImageDetails} from './image';
 import {getImageDetails, getFilteredImageURL, getSolidColorImageURL, cleanImageProcessingCache, requestBlobURLCheck, isBlobURLCheckResultReady, tryConvertDataURLToBlobURL} from './image';
 import {modifyBackgroundColor, modifyBorderColor, modifyForegroundColor, modifyGradientColor, modifyShadowColor, clearColorModificationCache} from './modify-colors';
+import {getNativePlayerScope} from './native-player';
 import {getSheetScope} from './style-scope';
 import type {CSSVariableModifier, VariablesStore} from './variables';
 
@@ -185,6 +186,10 @@ export function getModifiedUserAgentStyle(theme: Theme, isIFrame: boolean, style
     }
     if (theme.selectionColor) {
         lines.push(getModifiedSelectionStyle(theme));
+    }
+    const nativePlayer = getNativePlayerScope(theme, location.hostname);
+    if (nativePlayer) {
+        lines.push(`${nativePlayer} { color: #fff !important; }`);
     }
     if (isLayerRuleSupported) {
         lines.unshift(`@layer darkreader {`);

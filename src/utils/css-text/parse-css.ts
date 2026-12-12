@@ -78,7 +78,7 @@ function getAllOpenCloseRanges(
     return ranges;
 }
 
-function getTokenExclusionRanges(cssText: string) {
+export function getTokenExclusionRanges(cssText: string) {
     const singleQuoteGoesFirst = cssText.indexOf("'") < cssText.indexOf('"');
     const firstQuote = singleQuoteGoesFirst ? "'" : '"';
     const secondQuote = singleQuoteGoesFirst ? '"' : "'";
@@ -89,7 +89,7 @@ function getTokenExclusionRanges(cssText: string) {
     return excludeRanges;
 }
 
-function parseSelectors(selectorText: string) {
+export function parseSelectors(selectorText: string) {
     const excludeRanges = getTokenExclusionRanges(selectorText);
     return splitExcluding(selectorText, ',', excludeRanges);
 }

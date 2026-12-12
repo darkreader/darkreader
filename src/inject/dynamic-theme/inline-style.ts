@@ -11,6 +11,7 @@ import {logWarn} from '../utils/log';
 import {iterateCSSDeclarations} from './css-rules';
 import {getImageDetails} from './image';
 import {getModifiableCSSDeclaration} from './modify-css';
+import {getNativePlayerScope} from './native-player';
 import type {CSSVariableModifier, ModifiedVarDeclaration} from './variables';
 import {variablesStore} from './variables';
 
@@ -413,6 +414,13 @@ function resetInlineStyleLoopDetection() {
 }
 
 export function overrideInlineStyle(element: HTMLElement, theme: Theme, ignoreInlineSelectors: string[], ignoreImageSelectors: string[]): void {
+    const nativePlayer = getNativePlayerScope(theme, location.hostname);
+    if (nativePlayer && element.closest(nativePlayer)) {
+        overridesList.concat(Object.values(shorthandOverrides)).forEach(({dataAttr}) => element.removeAttribute(dataAttr));
+        element.removeAttribute('data-darkreader-inline-invert');
+        return;
+    }
+
     if (parentHadTeardown(element)) {
         return;
     }

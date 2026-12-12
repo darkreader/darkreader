@@ -6,6 +6,7 @@ import {iterateCSSRules, iterateCSSDeclarations, isMediaRule, isLayerRule, isCon
 import {themeCacheKeys} from './modify-colors';
 import type {ModifiableCSSDeclaration, ModifiableCSSRule} from './modify-css';
 import {getModifiableCSSDeclaration} from './modify-css';
+import {excludeNativePlayer, getNativePlayerScope} from './native-player';
 import {variablesStore} from './variables';
 import type {CSSVariableModifier} from './variables';
 
@@ -181,7 +182,7 @@ export function createStyleSheetModifier(): StyleSheetModifier {
         function setRule(target: CSSBuilder, index: number, rule: ReadyStyleRule) {
             const {selector, declarations} = rule;
 
-            let selectorText = selector;
+            let selectorText = excludeNativePlayer(selector, getNativePlayerScope(theme, location.hostname));
             // Empty :is() and :where() selectors or
             // selectors like :is(:where(:-unknown))
             // break Chrome 119 when calling deleteRule()

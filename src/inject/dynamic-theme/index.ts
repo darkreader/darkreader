@@ -20,6 +20,7 @@ import {overrideInlineStyle, getInlineOverrideStyle, watchForInlineStyles, stopW
 import {changeMetaThemeColorWhenAvailable, restoreMetaThemeColor} from './meta-theme-color';
 import {modifyBackgroundColor, modifyBorderColor, modifyForegroundColor} from './modify-colors';
 import {getModifiedUserAgentStyle, getModifiedFallbackStyle, cleanModificationCache, getSelectionColor, setFilterSelectorHandler} from './modify-css';
+import {excludeNativePlayer, getNativePlayerScope} from './native-player';
 import {clearColorPalette, getColorPalette, registerVariablesSheet, releaseVariablesSheet} from './palette';
 import {mediaFilterSelectors, cleanFilterSelectors, addFilterSelector} from './selectors';
 import type {FilterSelectorsCollection} from './selectors';
@@ -181,7 +182,7 @@ function getInversionStyleValue(): string {
             return;
         }
         target.push([
-            `${selectors.join(', ')} {`,
+            `${excludeNativePlayer(selectors.join(', '), getNativePlayerScope(theme!, location.hostname))} {`,
             `    filter: ${filter} !important;`,
             '}',
         ].join('\n'));

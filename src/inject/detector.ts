@@ -113,11 +113,14 @@ function runCheck(callback: (hasDarkTheme: boolean) => void) {
                 (s) => (s.cssRules?.[0] as CSSStyleRule)?.selectorText?.startsWith('#__darkreader')
             ) : [],
         );
-    drSheets.forEach((sheet) => sheet.disabled = true);
-
-    const darkThemeDetected = hasBuiltInDarkTheme();
-
-    drSheets.forEach((sheet) => sheet.disabled = false);
+    const previousStates = drSheets.map((sheet) => sheet.disabled);
+    let darkThemeDetected: boolean;
+    try {
+        drSheets.forEach((sheet) => sheet.disabled = true);
+        darkThemeDetected = hasBuiltInDarkTheme();
+    } finally {
+        drSheets.forEach((sheet, index) => sheet.disabled = previousStates[index]);
+    }
     callback(darkThemeDetected);
 }
 
@@ -162,7 +165,7 @@ function canCheckForStyle() {
     return false;
 }
 
-export function runDarkThemeDetector(callback: (hasDarkTheme: boolean) => void, hints: DetectorHint[]): void {
+export function runDarkThemeDetector(callback: (hasDarkTheme: boolean) => void, hints: DetectorHint[] | null): void {
     stopDarkThemeDetector();
     if (hints && hints.length > 0) {
         const hint = hints[0];
@@ -178,23 +181,23 @@ export function runDarkThemeDetector(callback: (hasDarkTheme: boolean) => void, 
         return;
     }
 
-    if (canCheckForStyle()) {
+    if (canCheckForStyle() || document.readyState === 'complete') {
         runCheck(callback);
         return;
     }
 
     observer = new MutationObserver(() => {
         if (canCheckForStyle()) {
-            stopDarkThemeDetector();
+            stopInitialThemeDetection();
             runCheck(callback);
         }
     });
-    observer.observe(document.documentElement, {childList: true});
+    observer.observe(document.documentElement, {childList: true, subtree: true});
 
-    if (document.readyState !== 'complete') {
+    {
         readyStateListener = () => {
             if (document.readyState === 'complete') {
-                stopDarkThemeDetector();
+                stopInitialThemeDetection();
                 runCheck(callback);
             }
         };
@@ -203,7 +206,48 @@ export function runDarkThemeDetector(callback: (hasDarkTheme: boolean) => void, 
     }
 }
 
+let lightThemeObserver: MutationObserver | null = null;
+let lightThemeTimer: ReturnType<typeof setTimeout> | null = null;
+
+export function runLightThemeDetector(callback: (hasDarkTheme: boolean) => void): void {
+    let previous: boolean | undefined;
+    const report = (hasDarkTheme: boolean) => {
+        if (previous !== hasDarkTheme) {
+            previous = hasDarkTheme;
+            callback(hasDarkTheme);
+        }
+    };
+    runDarkThemeDetector(report, null);
+    // Websites can react to a system change after our first classification.
+    // Watch their theme attributes instead of retaining that initial result.
+    lightThemeObserver = new MutationObserver(() => {
+        if (lightThemeTimer != null) {
+            clearTimeout(lightThemeTimer);
+        }
+        lightThemeTimer = setTimeout(() => {
+            lightThemeTimer = null;
+            runCheck(report);
+        }, 100);
+    });
+    const options = {attributes: true, attributeFilter: ['class', 'style', 'dark', 'data-theme', 'data-color-mode', 'data-dark-theme']};
+    lightThemeObserver.observe(document.documentElement, options);
+    if (document.body) {
+        lightThemeObserver.observe(document.body, options);
+    }
+}
+
 export function stopDarkThemeDetector(): void {
+    lightThemeObserver?.disconnect();
+    lightThemeObserver = null;
+    if (lightThemeTimer != null) {
+        clearTimeout(lightThemeTimer);
+        lightThemeTimer = null;
+    }
+
+    stopInitialThemeDetection();
+}
+
+function stopInitialThemeDetection(): void {
     if (observer) {
         observer.disconnect();
         observer = null;

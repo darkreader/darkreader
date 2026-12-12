@@ -41,6 +41,7 @@ export const themeCacheKeys: Array<keyof Theme> = [
     'darkSchemeTextColor',
     'lightSchemeBackgroundColor',
     'lightSchemeTextColor',
+    'lightenDarkTheme',
 ];
 extendThemeCacheKeys(themeCacheKeys);
 
@@ -56,7 +57,7 @@ function getCacheId(rgb: RGBA, theme: Theme, poleA?: string, poleB?: string): st
     return resultId;
 }
 
-function modifyColorWithCache(rgb: RGBA, theme: Theme, modifyHSL: HSLModifyFunction, poleColor?: string, anotherPoleColor?: string): string {
+function modifyColorWithCache(rgb: RGBA, theme: Theme, modifyHSL: HSLModifyFunction, poleColor?: string, anotherPoleColor?: string, invertLightness = false): string {
     let fnCache: Map<string, string>;
     if (colorModificationCache.has(modifyHSL)) {
         fnCache = colorModificationCache.get(modifyHSL)!;
@@ -70,6 +71,9 @@ function modifyColorWithCache(rgb: RGBA, theme: Theme, modifyHSL: HSLModifyFunct
     }
 
     const hsl = rgbToHSL(rgb);
+    if (invertLightness) {
+        hsl.l = 1 - hsl.l;
+    }
     const pole = poleColor == null ? null : parseToHSLWithCache(poleColor);
     const anotherPole = anotherPoleColor == null ? null : parseToHSLWithCache(anotherPoleColor);
     const modified = modifyHSL(hsl, pole!, anotherPole!);
@@ -110,7 +114,7 @@ function modifyAndRegisterColor(
 function modifyLightSchemeColor(rgb: RGBA, theme: Theme): string {
     const poleBg = getBgPole(theme);
     const poleFg = getFgPole(theme);
-    return modifyColorWithCache(rgb, theme, modifyLightModeHSL, poleFg, poleBg);
+    return modifyColorWithCache(rgb, theme, modifyLightModeHSL, poleFg, poleBg, theme.lightenDarkTheme);
 }
 
 function modifyLightModeHSL({h, s, l, a}: HSLA, poleFg: HSLA, poleBg: HSLA): HSLA {
@@ -138,6 +142,16 @@ function modifyLightModeHSL({h, s, l, a}: HSLA, poleFg: HSLA, poleBg: HSLA): HSL
     const lx = scale(l, 0, 1, poleFg.l, poleBg.l);
 
     return {h: hx, s: sx, l: lx, a};
+}
+
+function modifyNativeDarkBackground(hsl: HSLA, poleFg: HSLA, poleBg: HSLA): HSLA {
+    // Dark surfaces need a light background rather than a literal negative.
+    // Keep their ordering and use the regular inversion for saturated accents.
+    const inverted = {...hsl, l: 1 - hsl.l};
+    if (hsl.s < 0.12 || hsl.l < 0.2) {
+        inverted.l = 1 - hsl.l * hsl.l;
+    }
+    return modifyLightModeHSL(inverted, poleFg, poleBg);
 }
 
 const MAX_BG_LIGHTNESS = 0.4;
@@ -186,9 +200,12 @@ function modifyBgHSL({h, s, l, a}: HSLA, pole: HSLA): HSLA {
 
 function _modifyBackgroundColor(rgb: RGBA, theme: Theme) {
     if (theme.mode === 0) {
+        if (theme.lightenDarkTheme && !__PLUS__) {
+            return modifyColorWithCache(rgb, theme, modifyNativeDarkBackground, getFgPole(theme), getBgPole(theme));
+        }
         if (__PLUS__) {
             const poles = getBackgroundPoles(theme);
-            return modifyColorWithCache(rgb, theme, modifyLightSchemeColorExtended, poles[0], poles[1]);
+            return modifyColorWithCache(rgb, theme, modifyLightSchemeColorExtended, poles[0], poles[1], theme.lightenDarkTheme);
         }
         return modifyLightSchemeColor(rgb, theme);
     }
@@ -254,7 +271,7 @@ function _modifyForegroundColor(rgb: RGBA, theme: Theme) {
     if (theme.mode === 0) {
         if (__PLUS__) {
             const poles = getTextPoles(theme);
-            return modifyColorWithCache(rgb, theme, modifyLightSchemeColorExtended, poles[0], poles[1]);
+            return modifyColorWithCache(rgb, theme, modifyLightSchemeColorExtended, poles[0], poles[1], theme.lightenDarkTheme);
         }
         return modifyLightSchemeColor(rgb, theme);
     }

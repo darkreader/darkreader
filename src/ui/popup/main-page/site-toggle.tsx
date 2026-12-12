@@ -9,7 +9,7 @@ import SiteToggle from '../components/site-toggle';
 
 export default function SiteToggleGroup(props: ViewProps) {
     const tab = props.data.activeTab;
-    const isPageEnabled = isURLEnabled(tab.url, props.data.settings, tab, props.data.isAllowedFileSchemeAccess);
+    const isPageEnabled = (tab.effectiveMode !== 0 || tab.lightModeDetection !== false) && isURLEnabled(tab.url, {...props.data.settings, disabledFor: tab.effectiveMode === 0 ? props.data.settings.disabledForLight : props.data.settings.disabledFor, enabledFor: tab.effectiveMode === 0 ? props.data.settings.enabledForLight : props.data.settings.enabledFor}, tab, props.data.isAllowedFileSchemeAccess);
     const isFile = isChromium && isLocalFile(tab.url);
     const {isDarkThemeDetected, isProtected, isInDarkList} = tab;
     let descriptionText = '';
@@ -18,6 +18,8 @@ export default function SiteToggleGroup(props: ViewProps) {
         descriptionText = getLocalMessage('local_files_forbidden');
     } else if (isPDF(tab.url)) {
         descriptionText = isPageEnabled ? 'Enabled for PDF files' : 'Disabled for PDF files';
+    } else if ((tab.effectiveMode === 0) && tab.lightModeDetection === false) {
+        descriptionText = getLocalMessage('light_page_filter_off');
     } else if (isDarkThemeDetected) {
         descriptionText = 'Dark theme detected on page';
     } else if (isPageEnabled) {
@@ -25,7 +27,7 @@ export default function SiteToggleGroup(props: ViewProps) {
     } else if (isProtected) {
         descriptionText = getLocalMessage('page_protected');
     } else if (isInDarkList) {
-        descriptionText = getLocalMessage('page_in_dark_list');
+        descriptionText = getLocalMessage('dark_site_excluded');
     } else {
         descriptionText = 'Disabled for current website';
     }

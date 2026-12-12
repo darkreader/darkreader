@@ -27,6 +27,8 @@ export function getMockData(override = {} as Partial<ExtensionData>): ExtensionD
             } as Theme,
             customThemes: [],
             enabledFor: [],
+            enabledForLight: [],
+    disabledForLight: [],
             disabledFor: [],
             syncSitesFixes: false,
             enableContextMenus: false,
@@ -51,6 +53,7 @@ export function getMockData(override = {} as Partial<ExtensionData>): ExtensionD
                 longitude: 31.021786,
             },
             detectDarkTheme: false,
+            convertDarkSitesToLight: true,
         } as UserSettings,
         fonts: [
             'serif',

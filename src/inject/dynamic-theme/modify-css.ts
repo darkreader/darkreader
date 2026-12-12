@@ -136,28 +136,31 @@ export function getModifiedUserAgentStyle(theme: Theme, isIFrame: boolean, style
     const lines: string[] = [];
     if (!isIFrame) {
         lines.push('html {');
-        lines.push(`    background-color: ${modifyBackgroundColor({r: 255, g: 255, b: 255}, theme)} !important;`);
+        const backgroundColor = theme.lightenDarkTheme ? theme.lightSchemeBackgroundColor : modifyBackgroundColor({r: 255, g: 255, b: 255}, theme);
+        lines.push(`    background-color: ${backgroundColor} !important;`);
         lines.push('}');
     }
     // color-scheme can change the background of an iframe
     // that is supposed to be transparent
-    if ((__CHROMIUM_MV3__ || isCSSColorSchemePropSupported) && theme.mode === 1) {
+    if ((__CHROMIUM_MV3__ || isCSSColorSchemePropSupported) && (theme.mode === 1 || theme.lightenDarkTheme)) {
         lines.push('html {');
-        lines.push(`    color-scheme: dark !important;`);
+        lines.push(`    color-scheme: ${theme.lightenDarkTheme ? 'light' : 'dark'} !important;`);
         lines.push('}');
         lines.push('iframe {');
-        lines.push(`    color-scheme: dark !important;`);
+        lines.push(`    color-scheme: ${theme.lightenDarkTheme ? 'light' : 'dark'} !important;`);
         lines.push('}');
     }
     const bgSelectors = joinSelectors(isIFrame ? '' : 'html, body', styleSystemControls ? 'input, textarea, select, button, dialog' : '');
     if (bgSelectors) {
         lines.push(`${bgSelectors} {`);
-        lines.push(`    background-color: ${modifyBackgroundColor({r: 255, g: 255, b: 255}, theme)};`);
+        const backgroundColor = theme.lightenDarkTheme ? theme.lightSchemeBackgroundColor : modifyBackgroundColor({r: 255, g: 255, b: 255}, theme);
+        lines.push(`    background-color: ${backgroundColor};`);
         lines.push('}');
     }
     lines.push(`${joinSelectors('html, body', styleSystemControls ? 'input, textarea, select, button' : '')} {`);
     lines.push(`    border-color: ${modifyBorderColor({r: 76, g: 76, b: 76}, theme)};`);
-    lines.push(`    color: ${modifyForegroundColor({r: 0, g: 0, b: 0}, theme)};`);
+    const textColor = theme.lightenDarkTheme ? theme.lightSchemeTextColor : modifyForegroundColor({r: 0, g: 0, b: 0}, theme);
+    lines.push(`    color: ${textColor};`);
     lines.push('}');
     lines.push('a {');
     lines.push(`    color: ${modifyForegroundColor({r: 0, g: 64, b: 255}, theme)};`);
@@ -596,6 +599,14 @@ export function getBgImageModifier(
             if (isLarge && isLight && !isTransparent && theme.mode === 1) {
                 logInfo(`Hiding large light image ${logSrc}`);
                 result = 'none';
+            } else if (theme.lightenDarkTheme && isLight && (isTransparent || Boolean(solidColor))) {
+                logInfo(`Inverting light image on a dark-themed page ${logSrc}`);
+                if (canFilterImage(imageDetails.src)) {
+                    const inverted = getFilteredImageURL(imageDetails, theme);
+                    result = `url("${inverted}")`;
+                } else if (isSafeToInvert()) {
+                    pushFilter?.('invert');
+                }
             } else if (isDark && isTransparent && theme.mode === 1 && width > 2) {
                 logInfo(`Inverting dark image ${logSrc}`);
                 if (canFilterImage(imageDetails.src)) {
@@ -617,7 +628,7 @@ export function getBgImageModifier(
                 } else if (isSafeToInvert()) {
                     pushFilter?.('invert');
                 }
-            } else if (theme.mode === 0 && isLight && imageDetails.dataURL) {
+            } else if (theme.mode === 0 && !theme.lightenDarkTheme && isLight && imageDetails.dataURL) {
                 logInfo(`Applying filter to image ${logSrc}`);
                 if (canFilterImage(imageDetails.src)) {
                     const filtered = getFilteredImageURL(imageDetails, {...theme, brightness: clamp(theme.brightness - 10, 5, 200), sepia: clamp(theme.sepia + 10, 0, 100)});
@@ -748,7 +759,7 @@ export function getScrollbarColorModifier(value: string): string | CSSValueModif
 }
 
 export function getColorSchemeModifier(): CSSValueModifier {
-    return (theme: Theme) => theme.mode === 0 ? 'dark light' : 'dark';
+    return (theme: Theme) => theme.lightenDarkTheme ? 'light dark' : theme.mode === 0 ? 'dark light' : 'dark';
 }
 
 function getVariableModifier(

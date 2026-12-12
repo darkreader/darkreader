@@ -11,6 +11,9 @@ const config = {
     moduleFileExtensions: ['ts', 'tsx', 'js'],
     moduleNameMapper: {
         '@plus/(.*)': ['<rootDir>/src/stubs/$1'],
+        '^definitions$': '<rootDir>/src/definitions.ts',
+        '^utils/(.*)$': '<rootDir>/src/utils/$1',
+        '^background/(.*)$': '<rootDir>/src/background/$1',
     },
     transform: {'^.+\\.ts(x?)$': ['ts-jest', {tsconfig: '<rootDir>/tests/unit/tsconfig.json'}]},
     globals: {

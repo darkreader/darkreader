@@ -19,7 +19,7 @@ declare const __THUNDERBIRD__: boolean;
 
 interface TabManagerOptions {
     getConnectionMessage: (tabURl: string, url: string, isTopFrame: boolean, topFrameHasDarkTheme?: boolean) => Promise<MessageBGtoCS>;
-    getTabMessage: (tabURL: string, url: string, isTopFrame: boolean) => MessageBGtoCS;
+    getTabMessage: (tabURL: string, url: string, isTopFrame: boolean, topFrameHasDarkTheme?: boolean) => MessageBGtoCS;
     onColorSchemeChange: (isDark: boolean) => void;
     waitUntilReady: () => Promise<void>;
 }
@@ -31,6 +31,7 @@ interface DocumentInfo {
     url: string | null;
     state: DocumentState;
     timestamp: number;
+    lightModeDetection?: boolean;
     darkThemeDetected: boolean;
 }
 
@@ -209,10 +210,25 @@ export default class TabManager {
                     break;
                 }
 
+                case MessageTypeCStoBG.LIGHT_MODE_DETECTED: {
+                    const frame = TabManager.tabs[sender.tab!.id!]?.[sender.frameId!];
+                    if (frame && frame.scriptId === message.scriptId) {
+                        frame.lightModeDetection = Boolean(message.data.hasDarkTheme);
+                        if (sender.frameId === 0) {
+                            IconManager.setIcon({tabId: sender.tab!.id!, isActive: frame.lightModeDetection});
+                        }
+                        TabManager.stateManager.saveState();
+                    }
+                    break;
+                }
+
                 case MessageTypeCStoBG.DARK_THEME_DETECTED: {
                     const tabId = sender.tab!.id!;
                     const frames = TabManager.tabs[tabId];
                     if (!frames) {
+                        break;
+                    }
+                    if (frames[0]?.darkThemeDetected) {
                         break;
                     }
                     for (const entry of Object.entries(frames)) {
@@ -220,15 +236,14 @@ export default class TabManager {
                         const frame = entry[1];
                         frame.darkThemeDetected = true;
                         const {documentId, scriptId} = frame;
+                        const tabURL = sender.tab!.url!;
+                        const response: MessageBGtoCS = message.data?.lightMode && frame.url ? TabManager.getTabMessage(tabURL, frame.url, frame.isTop || false, true) : {type: MessageTypeBGtoCS.CLEAN_UP};
+                        response.scriptId = scriptId;
                         if (documentId) {
-                            const message = {
-                                type: MessageTypeBGtoCS.CLEAN_UP,
-                                scriptId,
-                            };
-                            TabManager.sendDocumentMessage(tabId, documentId, message, frameId);
+                            TabManager.sendDocumentMessage(tabId, documentId, response, frameId);
                         }
                         if (frameId === 0) {
-                            IconManager.setIcon({tabId, isActive: false});
+                            IconManager.setIcon({tabId, isActive: response.type !== MessageTypeBGtoCS.CLEAN_UP});
                         }
                     }
                     break;
@@ -496,7 +511,8 @@ export default class TabManager {
                             return;
                         }
 
-                        const message = TabManager.getTabMessage(tabURL, url!, isTop || false);
+                        frames[frameId].lightModeDetection = undefined;
+                        const message = TabManager.getTabMessage(tabURL, url!, isTop || false, frames[0]?.darkThemeDetected);
                         message.scriptId = scriptId;
 
                         if (tab.active && isTop) {
@@ -519,6 +535,10 @@ export default class TabManager {
 
     static getTabDocumentId(tab: chrome.tabs.Tab | null): string | null {
         return tab && TabManager.tabs[tab.id!] && TabManager.tabs[tab.id!][0] && TabManager.tabs[tab.id!][0].documentId;
+    }
+
+    static getLightModeDetection(tab: chrome.tabs.Tab | null): boolean | undefined {
+        return tab ? TabManager.tabs[tab.id!]?.[0]?.lightModeDetection : undefined;
     }
 
     static isTabDarkThemeDetected(tab: chrome.tabs.Tab | null): boolean | null {

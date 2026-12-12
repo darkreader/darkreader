@@ -232,7 +232,7 @@ export default class UserStorage {
             });
         };
 
-        const {enabledFor, disabledFor} = $settings;
+        const {enabledFor, disabledFor, enabledForLight, disabledForLight} = $settings;
         const updatedSettings = {...UserStorage.settings, ...$settings};
         if (enabledFor) {
             updatedSettings.enabledFor = filterSiteList(enabledFor);
@@ -241,6 +241,12 @@ export default class UserStorage {
             updatedSettings.disabledFor = filterSiteList(disabledFor);
         }
 
+        if (enabledForLight) {
+            updatedSettings.enabledForLight = filterSiteList(enabledForLight);
+        }
+        if (disabledForLight) {
+            updatedSettings.disabledForLight = filterSiteList(disabledForLight);
+        }
         UserStorage.settings = updatedSettings;
     }
 }

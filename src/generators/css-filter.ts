@@ -63,11 +63,11 @@ export function cssFilterStyleSheetTemplate(filterRoot: string, filterValue: str
         lines.push(createLeadingRule(filterRoot, filterValue));
     }
 
-    if (config.mode === FilterMode.dark) {
+    if (config.mode === FilterMode.dark || config.lightenDarkTheme) {
         // Add reverse rule
         lines.push('');
         lines.push('/* Reverse rule */');
-        lines.push(createReverseRule(reverseFilterValue, fix));
+        lines.push(createReverseRule(reverseFilterValue, fix, config.lightenDarkTheme));
     }
 
     if (config.useFont || config.textStroke > 0) {
@@ -91,7 +91,7 @@ export function cssFilterStyleSheetTemplate(filterRoot: string, filterValue: str
         const light: [number, number, number] = [255, 255, 255];
         // If browser affected by Chromium Issue 501582, set dark background on html
         // Or if browser is Firefox v102+
-        const bgColor = (!hasPatchForChromiumIssue501582() && !hasFirefoxNewRootBehavior()) && config.mode === FilterMode.dark ?
+        const bgColor = config.lightenDarkTheme ? [0, 0, 0] : (!hasPatchForChromiumIssue501582() && !hasFirefoxNewRootBehavior()) && config.mode === FilterMode.dark ?
             applyColorMatrix(light, createFilterMatrix(config)).map(Math.round) :
             light;
         lines.push('');
@@ -116,7 +116,7 @@ export function cssFilterStyleSheetTemplate(filterRoot: string, filterValue: str
 export function getCSSFilterValue(config: Theme): string | null {
     const filters: string[] = [];
 
-    if (config.mode === FilterMode.dark) {
+    if (config.mode === FilterMode.dark || config.lightenDarkTheme) {
         filters.push('invert(100%) hue-rotate(180deg)');
     }
     if (config.brightness !== 100) {
@@ -152,7 +152,7 @@ function joinSelectors(selectors: string[]): string {
     return selectors.map((s) => s.replace(/\,$/, '')).join(',\n');
 }
 
-function createReverseRule(reverseFilterValue: string, fix: InversionFix): string {
+function createReverseRule(reverseFilterValue: string, fix: InversionFix, lightenDarkTheme = false): string {
     const lines: string[] = [];
 
     if (fix.invert.length > 0) {
@@ -171,7 +171,7 @@ function createReverseRule(reverseFilterValue: string, fix: InversionFix): strin
 
     if (fix.removebg.length > 0) {
         lines.push(`${joinSelectors(fix.removebg)} {`);
-        lines.push('  background: white !important;');
+        lines.push(`  background: ${lightenDarkTheme ? 'black' : 'white'} !important;`);
         lines.push('}');
     }
 

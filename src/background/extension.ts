@@ -179,7 +179,7 @@ export class Extension {
                     }
                     break;
                 }
-                isAutoDark = Extension.wasLastColorSchemeDark === null
+                isAutoDark = isFirefox ? isSystemDarkModeEnabled() : Extension.wasLastColorSchemeDark === null
                     ? isSystemDarkModeEnabled()
                     : Extension.wasLastColorSchemeDark;
                 if (isFirefox) {
@@ -199,7 +199,7 @@ export class Extension {
         }
 
         let state: AutomationState = '';
-        if (enabled) {
+        if (enabled && isAutoDark != null) {
             if (behavior === 'OnOff') {
                 state = isAutoDark ? 'turn-on' : 'turn-off';
             } else if (behavior === 'Scheme') {
@@ -407,6 +407,14 @@ export class Extension {
 
     static async collectData(): Promise<ExtensionData> {
         await Extension.loadData();
+        if (isFirefox && UserStorage.settings.automation.enabled && UserStorage.settings.automation.mode === AutomationMode.SYSTEM) {
+            const previousState = Extension.autoState;
+            Extension.updateAutoState();
+            if (previousState !== Extension.autoState) {
+                Extension.onAppToggle();
+                TabManager.sendMessage();
+            }
+        }
         const [
             news,
             shortcuts,
@@ -462,7 +470,7 @@ export class Extension {
         const isInjected = TabManager.canAccessTab(tab);
         const documentId = TabManager.getTabDocumentId(tab);
         let isDarkThemeDetected = null;
-        if (UserStorage.settings.detectDarkTheme) {
+        if (Extension.getEffectiveMode(url) === 1 && UserStorage.settings.detectDarkTheme) {
             isDarkThemeDetected = TabManager.isTabDarkThemeDetected(tab);
         }
         const id = tab && tab.id || null;
@@ -474,6 +482,8 @@ export class Extension {
             isProtected,
             isInjected,
             isDarkThemeDetected,
+            effectiveMode: Extension.getEffectiveMode(url),
+            lightModeDetection: Extension.getEffectiveMode(url) === 0 && !isURLInList(url, UserStorage.settings.enabledForLight) ? TabManager.getLightModeDetection(tab) : undefined,
         };
     }
 
@@ -497,6 +507,10 @@ export class Extension {
     }
 
     private static onColorSchemeChange = async (isDark: boolean) => {
+        if (isFirefox) {
+            // The background query is independent of page and iframe styling.
+            isDark = isSystemDarkModeEnabled();
+        }
         if (Extension.wasLastColorSchemeDark === isDark) {
             // If color scheme was already correct, we do not need to do anything
             return;
@@ -553,7 +567,7 @@ export class Extension {
         }
         if (Extension.isExtensionSwitchedOn() && $settings.changeBrowserTheme != null && prev.changeBrowserTheme !== $settings.changeBrowserTheme) {
             if ($settings.changeBrowserTheme) {
-                setWindowTheme(UserStorage.settings.theme);
+                Extension.onAppToggle();
             } else {
                 resetWindowTheme();
             }
@@ -596,7 +610,7 @@ export class Extension {
             return;
         }
         const {url} = tab;
-        const isInDarkList = ConfigManager.isURLInDarkList(url);
+        const isInDarkList = Extension.getEffectiveMode(url) === 1 && ConfigManager.isURLInDarkList(url);
         const host = getURLHostOrProtocol(url);
 
         function getToggledList(sourceList: string[]) {
@@ -616,8 +630,21 @@ export class Extension {
             return list;
         }
 
+        if (Extension.getEffectiveMode(url) === 0) {
+            const forced = isURLInList(url, settings.enabledForLight);
+            if (!settings.enabledByDefault || tab.lightModeDetection === false) {
+                Extension.changeSettings({enabledForLight: getToggledList(settings.enabledForLight)}, true);
+            } else {
+                Extension.changeSettings({
+                    enabledForLight: forced ? getToggledList(settings.enabledForLight) : settings.enabledForLight,
+                    disabledForLight: getToggledList(settings.disabledForLight),
+                }, true);
+            }
+            return;
+        }
         const darkThemeDetected = settings.enabledByDefault && settings.detectDarkTheme && tab.isDarkThemeDetected;
-        if (!settings.enabledByDefault || isInDarkList || darkThemeDetected) {
+        const lightThemeDetected = Extension.getEffectiveMode(url) === 0 && tab.lightModeDetection === false;
+        if (!settings.enabledByDefault || isInDarkList || darkThemeDetected || lightThemeDetected) {
             const toggledList = getToggledList(settings.enabledFor);
             Extension.changeSettings({enabledFor: toggledList}, true);
             return;
@@ -646,8 +673,9 @@ export class Extension {
         }
 
         if (UserStorage.settings.changeBrowserTheme) {
-            if (Extension.isExtensionSwitchedOn() && Extension.autoState !== 'scheme-light') {
-                setWindowTheme(UserStorage.settings.theme);
+            if (Extension.isExtensionSwitchedOn()) {
+                const mode = Extension.autoState === 'scheme-light' ? 0 : Extension.autoState === 'scheme-dark' ? 1 : UserStorage.settings.theme.mode;
+                setWindowTheme({...UserStorage.settings.theme, mode});
             } else {
                 resetWindowTheme();
             }
@@ -695,8 +723,26 @@ export class Extension {
     //
     //----------------------
 
+    private static getEffectiveMode(tabURL: string): 0 | 1 {
+        const settings = UserStorage.settings;
+        const custom = settings.customThemes.find(({url}) => isURLInList(tabURL, url));
+        if (custom?.theme.siteScheme) {
+            return custom.theme.siteScheme === 'dark' ? 1 : 0;
+        }
+        if (settings.automation.enabled && settings.automation.mode === AutomationMode.SYSTEM && isFirefox) {
+            return isSystemDarkModeEnabled() ? 1 : 0;
+        }
+        if (Extension.autoState === 'scheme-light') {
+            return 0;
+        }
+        if (Extension.autoState === 'scheme-dark') {
+            return 1;
+        }
+        return isFirefox ? (isSystemDarkModeEnabled() ? 1 : 0) : Extension.wasLastColorSchemeDark === null ? settings.theme.mode : Extension.wasLastColorSchemeDark ? 1 : 0;
+    }
+
     private static getTabInfo(tabURL: string): Pick<TabInfo, 'isInDarkList' | 'isProtected'> {
-        const isInDarkList = ConfigManager.isURLInDarkList(tabURL);
+        const isInDarkList = Extension.getEffectiveMode(tabURL) === 1 && ConfigManager.isURLInDarkList(tabURL);
         const isProtected = !canInjectScript(tabURL);
         return {
             isInDarkList,
@@ -707,19 +753,24 @@ export class Extension {
     private static getTabMessage = (tabURL: string, url: string, isTopFrame: boolean, topFrameHasDarkTheme?: boolean): TabData => {
         const settings = UserStorage.settings;
         const tabInfo = Extension.getTabInfo(tabURL);
-        if (Extension.isExtensionSwitchedOn() && isURLEnabled(tabURL, settings, tabInfo) && !topFrameHasDarkTheme) {
+        const enabledForMode = Extension.getEffectiveMode(tabURL) === 0 ? settings.enabledForLight : settings.enabledFor;
+        if (Extension.isExtensionSwitchedOn() && isURLEnabled(tabURL, {...settings, enabledFor: enabledForMode, disabledFor: Extension.getEffectiveMode(tabURL) === 0 ? settings.disabledForLight : settings.disabledFor}, tabInfo)) {
             const custom = settings.customThemes.find(({url: urlList}) => isURLInList(tabURL, urlList));
             const preset = custom ? null : settings.presets.find(({urls}) => isURLInList(tabURL, urls));
             let theme = custom ? custom.theme : preset ? preset.theme : settings.theme;
-            if (Extension.autoState === 'scheme-dark' || Extension.autoState === 'scheme-light') {
-                const mode = Extension.autoState === 'scheme-dark' ? 1 : 0;
-                theme = {...theme, mode};
+            theme = {...theme, mode: Extension.getEffectiveMode(tabURL), lightenDarkTheme: false};
+            const canLightenDarkTheme = theme.engine === ThemeEngine.dynamicTheme || theme.engine === ThemeEngine.cssFilter || theme.engine === ThemeEngine.svgFilter;
+            if (topFrameHasDarkTheme && settings.convertDarkSitesToLight && theme.mode === 0 && canLightenDarkTheme) {
+                theme = {...theme, lightenDarkTheme: true};
             }
-            const detectorHints = settings.detectDarkTheme ? getDetectorHintsFor(url, ConfigManager.DETECTOR_HINTS_RAW!, ConfigManager.DETECTOR_HINTS_INDEX!) : null;
+            if (topFrameHasDarkTheme && theme.mode === 1 && settings.detectDarkTheme) {
+                return {type: MessageTypeBGtoCS.CLEAN_UP};
+            }
+            const detectorHints = theme.mode === 1 && settings.detectDarkTheme ? getDetectorHintsFor(url, ConfigManager.DETECTOR_HINTS_RAW!, ConfigManager.DETECTOR_HINTS_INDEX!) : null;
             const detectDarkTheme = (
-                settings.detectDarkTheme &&
+                (theme.mode === 0 ? settings.convertDarkSitesToLight : settings.detectDarkTheme) &&
                 (isTopFrame || detectorHints?.some((h) => h.iframe)) &&
-                !isURLInList(tabURL, settings.enabledFor) &&
+                !isURLInList(tabURL, enabledForMode) &&
                 !isPDF(tabURL)
             );
 
@@ -769,7 +820,7 @@ export class Extension {
                             css: theme.stylesheet && theme.stylesheet.trim() ?
                                 theme.stylesheet :
                                 createStaticStylesheet(theme, url, isTopFrame, ConfigManager.STATIC_THEMES_RAW!, ConfigManager.STATIC_THEMES_INDEX!),
-                            detectDarkTheme: settings.detectDarkTheme,
+                            detectDarkTheme: theme.mode === 1 && detectDarkTheme,
                             detectorHints,
                             theme,
                         },

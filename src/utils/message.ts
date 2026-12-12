@@ -42,6 +42,7 @@ export enum DebugMessageTypeBGtoCS {
 
 export enum MessageTypeCStoBG {
     COLOR_SCHEME_CHANGE = 'cs-bg-color-scheme-change',
+    LIGHT_MODE_DETECTED = 'cs-bg-light-mode-detected',
     DARK_THEME_DETECTED = 'cs-bg-dark-theme-detected',
     DARK_THEME_NOT_DETECTED = 'cs-bg-dark-theme-not-detected',
     FETCH = 'cs-bg-fetch',

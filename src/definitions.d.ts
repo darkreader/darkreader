@@ -54,6 +54,9 @@ export type ViewProps = ExtWrapper & {
 
 export interface Theme {
     mode: FilterMode;
+    siteScheme?: 'dark' | 'light';
+    /** Runtime-only: convert a detected native dark theme to a light theme. */
+    lightenDarkTheme?: boolean;
     brightness: number;
     contrast: number;
     grayscale: number;
@@ -103,6 +106,8 @@ export interface UserSettings {
     customThemes: CustomSiteConfig[];
     enabledByDefault: boolean;
     enabledFor: string[];
+    enabledForLight: string[];
+    disabledForLight: string[];
     disabledFor: string[];
     changeBrowserTheme: boolean;
     syncSettings: boolean;
@@ -116,6 +121,7 @@ export interface UserSettings {
     enableForProtectedPages: boolean;
     enableContextMenus: boolean;
     detectDarkTheme: boolean;
+    convertDarkSitesToLight: boolean;
 }
 
 export interface TimeSettings {
@@ -135,6 +141,8 @@ export interface TabInfo {
     isProtected: boolean;
     isInjected: boolean | null;
     isInDarkList: boolean;
+    effectiveMode?: 0 | 1;
+    lightModeDetection?: boolean;
     isDarkThemeDetected: boolean | null;
 }
 

@@ -26,7 +26,7 @@ export function getSiteToggleData(props: ExtWrapper) {
         (!tab.isProtected && !pdf) ||
         tab.isInjected
     );
-    const isSiteEnabled: boolean = isURLEnabled(tab.url, data.settings, tab, data.isAllowedFileSchemeAccess) && Boolean(tab.isInjected);
+    const isSiteEnabled: boolean = (tab.effectiveMode !== 0 || tab.lightModeDetection !== false) && isURLEnabled(tab.url, {...data.settings, disabledFor: tab.effectiveMode === 0 ? data.settings.disabledForLight : data.settings.disabledFor, enabledFor: tab.effectiveMode === 0 ? data.settings.enabledForLight : data.settings.enabledFor}, tab, data.isAllowedFileSchemeAccess) && Boolean(tab.isInjected);
     const host = getURLHostOrProtocol(tab.url);
     const displayHost = host.startsWith('www.') ? host.substring(4) : host;
 

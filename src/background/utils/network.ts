@@ -42,23 +42,28 @@ export async function readText(params: RequestParams): Promise<string> {
             let abortController: AbortController;
             let signal: AbortSignal | undefined;
             let timedOut = false;
+            let timeoutId: ReturnType<typeof setTimeout> | undefined;
             if (params.timeout) {
                 abortController = new AbortController();
                 signal = abortController.signal;
-                setTimeout(() => {
-                    abortController.abort();
+                timeoutId = setTimeout(() => {
                     timedOut = true;
+                    abortController.abort();
                 }, params.timeout);
             }
 
             fetch(params.url, {signal})
-                .then((response) => {
+                .then(async (response) => {
                     if (response.status >= 200 && (response.status < 300)) {
-                        resolve(response.text());
+                        const text = await response.text();
+                        clearTimeout(timeoutId);
+                        resolve(text);
                     } else {
+                        clearTimeout(timeoutId);
                         reject(new Error(`${response.status}: ${response.statusText}`));
                     }
                 }).catch((error) => {
+                    clearTimeout(timeoutId);
                     if (timedOut) {
                         reject(new Error('File loading stopped due to timeout'));
                     } else {
@@ -113,6 +118,11 @@ class LimitedCacheStorage {
     get(url: string) {
         if (this.records.has(url)) {
             const record = this.records.get(url)!;
+            if (record.expires <= Date.now()) {
+                this.records.delete(url);
+                this.bytesInUse -= record.size;
+                return null;
+            }
             record.expires = Date.now() + LimitedCacheStorage.TTL;
             this.records.delete(url);
             this.records.set(url, record);
@@ -127,6 +137,12 @@ class LimitedCacheStorage {
         const size = getStringSize(value);
         if (size > LimitedCacheStorage.QUOTA_BYTES) {
             return;
+        }
+
+        const previous = this.records.get(url);
+        if (previous) {
+            this.records.delete(url);
+            this.bytesInUse -= previous.size;
         }
 
         for (const [url, record] of this.records) {
@@ -234,9 +250,9 @@ export function createFileLoader(): FileLoader {
         const cache = caches[responseType];
         const load = loaders[responseType];
         const limiter = limiters[responseType];
-        if (cache.has(url)) {
-            const data = cache.get(url)!;
-            return {data};
+        const cached = cache.get(url);
+        if (cached !== null) {
+            return {data: cached};
         }
 
         if (origin && hasTooManyFailures(origin)) {

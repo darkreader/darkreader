@@ -39,15 +39,28 @@ export class StateManager<T extends Record<string, unknown>> {
         }
         if (!this.loading) {
             const storage = this.storage;
-            this.loading = new Promise<void>((resolve) => {
+            this.loading = new Promise<void>((resolve, reject) => {
                 storage.get(this.localStorageKey, (data) => {
-                    Object.assign(this.parent, this.defaults, data[this.localStorageKey]);
+                    const error = typeof chrome !== 'undefined' ? chrome.runtime?.lastError : undefined;
+                    if (error) {
+                        reject(new Error(error.message));
+                        return;
+                    }
+                    Object.assign(this.parent, this.defaults, data?.[this.localStorageKey]);
                     this.loaded = true;
                     resolve();
                 });
             });
         }
-        await this.loading;
+        const loading = this.loading;
+        try {
+            await loading;
+        } catch (error) {
+            if (this.loading === loading) {
+                this.loading = null;
+            }
+            throw error;
+        }
     }
 
     async saveState(): Promise<void> {
@@ -75,10 +88,17 @@ export class StateManager<T extends Record<string, unknown>> {
         const storage = this.storage!;
         while (this.saveRequested) {
             this.saveRequested = false;
-            await new Promise<void>((resolve) => {
+            await new Promise<void>((resolve, reject) => {
                 storage.set({
                     [this.localStorageKey]: this.collectState(),
-                }, () => resolve());
+                }, () => {
+                    const error = typeof chrome !== 'undefined' ? chrome.runtime?.lastError : undefined;
+                    if (error) {
+                        reject(new Error(error.message));
+                    } else {
+                        resolve();
+                    }
+                });
             });
         }
     }

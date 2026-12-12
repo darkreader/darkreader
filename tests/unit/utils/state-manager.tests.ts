@@ -402,3 +402,22 @@ describe('State manager utility', () => {
         promises2.all('resolved');
     });
 });
+
+
+test('State manager retries a transient storage read failure', async () => {
+    let attempts = 0;
+    const parent = {value: 'initial'};
+    const manager = new StateManager('state', parent, {value: 'default'}, jest.fn(), {
+        get: (_key, callback) => {
+            if (++attempts === 1) {
+                throw new Error('storage temporarily unavailable');
+            }
+            callback({state: {value: 'restored'}});
+        },
+        set: (_items, callback) => callback(),
+    });
+    await expect(manager.loadState()).rejects.toThrow('temporarily unavailable');
+    await manager.loadState();
+    expect(parent.value).toBe('restored');
+    expect(attempts).toBe(2);
+});

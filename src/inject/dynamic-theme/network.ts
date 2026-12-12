@@ -4,6 +4,7 @@ import {countRequestFailure, hasTooManyFailures, loadAsDataURL, loadAsText, shou
 import {generateUID} from '../../utils/uid';
 
 declare const __FIREFOX_MV2__: boolean;
+declare const __CHROMIUM_MV3__: boolean;
 
 interface FetchRequest {
     url: string;
@@ -42,7 +43,21 @@ export async function bgFetch(request: FetchRequest): Promise<string> {
         const id = generateUID();
         resolvers.set(id, resolve);
         rejectors.set(id, reject);
-        chrome.runtime.sendMessage<MessageCStoBG>({type: MessageTypeCStoBG.FETCH, data: request, id});
+        const fail = (error: unknown) => {
+            if (rejectors.has(id)) {
+                resolvers.delete(id);
+                rejectors.delete(id);
+                reject(error);
+            }
+        };
+        try {
+            const sent = chrome.runtime.sendMessage<MessageCStoBG>({type: MessageTypeCStoBG.FETCH, data: request, id});
+            if (__CHROMIUM_MV3__) {
+                sent.catch(fail);
+            }
+        } catch (error) {
+            fail(error);
+        }
     });
 }
 

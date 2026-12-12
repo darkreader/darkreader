@@ -39,9 +39,15 @@ export function openFile(options: {extensions: string[]}, callback: (content: st
 
 export function saveFile(name: string, content: string): void {
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([content]));
+    const url = URL.createObjectURL(new Blob([content]));
+    a.href = url;
     a.download = name;
-    a.click();
+    try {
+        a.click();
+    } finally {
+        // Keep the URL alive long enough for the browser to start the download.
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    }
 }
 
 type AnyVoidFunction = (...args: any[]) => void;

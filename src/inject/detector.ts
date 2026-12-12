@@ -17,6 +17,15 @@ function hasNativeDarkBackground(): boolean {
             if (!element || element.closest('img, video, canvas, svg')) {
                 continue;
             }
+            if (element === document.documentElement && document.body) {
+                const rootStyle = getComputedStyle(element);
+                const rootBackground = parseColorWithCache(rootStyle.backgroundColor);
+                if (rootBackground?.a === 0 && (!rootStyle.backgroundImage || rootStyle.backgroundImage === 'none')) {
+                    // With a transparent HTML background, the body's background
+                    // paints the document canvas, including space outside its box.
+                    element = document.body;
+                }
+            }
             let brightness = 0;
             let remainingAlpha = 1;
             // Resolve transparent samples against their real ancestor backgrounds.

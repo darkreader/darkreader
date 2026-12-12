@@ -32,7 +32,13 @@ async function executeChildProcess(args) {
         child.kill('SIGKILL');
         process.exit(130);
     });
-    return new Promise((resolve, reject) => child.on('error', reject).on('close', resolve));
+    return new Promise((resolve, reject) => child.on('error', reject).on('close', (code, signal) => {
+        if (code === 0) {
+            resolve();
+        } else {
+            reject(new Error(`Build process failed (${signal || code})`));
+        }
+    }));
 }
 
 function printHelp() {
@@ -169,6 +175,7 @@ async function run() {
             assert(stats.isDirectory());
         } catch (e) {
             console.log(`Could not find signature files for version ${version}`);
+            process.exitCode = 1;
             return;
         }
     }
@@ -180,6 +187,7 @@ async function run() {
             await checkoutVersion(version, args.includes('--fix-deps'));
         } catch (e) {
             log.error(`Could not check out tag ${version}. ${e}`);
+            process.exitCode = 1;
             return;
         }
     }
@@ -205,4 +213,7 @@ async function run() {
     }
 }
 
-run();
+run().catch((error) => {
+    log.error(error.stack || String(error));
+    process.exitCode = 1;
+});

@@ -19,8 +19,8 @@ function ThemeControls(props: {theme: Theme; onChange: (theme: Partial<Theme>) =
                 onChange={(v) => onChange({contrast: v})}
             />
             <Scheme
-                isDark={theme.mode === 1}
-                onChange={(isDark) => onChange({mode: isDark ? 1 : 0})}
+                scheme={theme.siteScheme}
+                onChange={(scheme) => onChange({siteScheme: scheme === 'auto' ? undefined : scheme})}
             />
             <Mode
                 mode={theme.engine}

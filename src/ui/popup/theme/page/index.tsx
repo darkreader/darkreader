@@ -55,8 +55,8 @@ function MainGroup({theme, change}: ThemeGroupProps) {
                 onChange={(v) => change({grayscale: v})}
             />
             <Scheme
-                isDark={theme.mode === 1}
-                onChange={(isDark) => change({mode: isDark ? 1 : 0})}
+                scheme={theme.siteScheme}
+                onChange={(scheme) => change({siteScheme: scheme === 'auto' ? undefined : scheme})}
             />
             <Mode
                 mode={theme.engine}
@@ -137,7 +137,7 @@ function FontGroup({theme, fonts, viewProps, change}: FontGroupsProps) {
     const engine = custom ? custom.theme.engine : settings.theme.engine;
     const canExportTheme = engine === ThemeEngine.dynamicTheme && activeTab.id
         && !isDarkThemeDetected && !isInDarkList && !isProtected && isInjected !== false
-        && isURLEnabled(activeTab.url, settings, activeTab, isAllowedFileSchemeAccess);
+        && isURLEnabled(activeTab.url, {...settings, enabledFor: activeTab.effectiveMode === 0 ? settings.enabledForLight : settings.enabledFor, disabledFor: activeTab.effectiveMode === 0 ? settings.disabledForLight : settings.disabledFor}, activeTab, isAllowedFileSchemeAccess);
 
     return (
         <Array>

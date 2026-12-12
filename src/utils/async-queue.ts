@@ -20,18 +20,23 @@ export default class AsyncQueue {
     }
 
     private scheduleFrame(): void {
-        if (this.timerId) {
+        if (this.timerId !== null) {
             return;
         }
         this.timerId = requestAnimationFrame(() => {
             this.timerId = null;
             const start = Date.now();
-            let cb: Task | undefined;
-            while ((cb = this.queue.shift())) {
-                cb();
-                if (Date.now() - start >= MAX_FRAME_DURATION) {
+            try {
+                let cb: Task | undefined;
+                while ((cb = this.queue.shift())) {
+                    cb();
+                    if (Date.now() - start >= MAX_FRAME_DURATION) {
+                        break;
+                    }
+                }
+            } finally {
+                if (this.queue.length > 0) {
                     this.scheduleFrame();
-                    break;
                 }
             }
         });

@@ -18,7 +18,13 @@ export default class Connector implements ExtensionActions {
 
     private async sendRequest<T>(type: MessageTypeUItoBG, data?: {type: DevFixType; text: string}): Promise<T> {
         return new Promise<T>((resolve, reject) => {
-            chrome.runtime.sendMessage<MessageUItoBG>({type, data}, ({data, error}: MessageUItoBG) => {
+            chrome.runtime.sendMessage<MessageUItoBG>({type, data}, (response?: MessageUItoBG) => {
+                const connectionError = chrome.runtime.lastError;
+                if (connectionError || !response) {
+                    reject(new Error(connectionError?.message || 'The background returned no response.'));
+                    return;
+                }
+                const {data, error} = response;
                 if (error) {
                     reject(error);
                 } else {
@@ -31,7 +37,10 @@ export default class Connector implements ExtensionActions {
     private async firefoxSendRequestWithResponse<T>(type: MessageTypeUItoBG, data?: {type: DevFixType; text: string}): Promise<T> {
         return new Promise<T>((resolve, reject) => {
             const dataPort = chrome.runtime.connect({name: type});
-            dataPort.onDisconnect.addListener(() => reject());
+            dataPort.onDisconnect.addListener(() => {
+                const error = chrome.runtime.lastError;
+                reject(new Error(error?.message || 'The background connection closed before returning a response.'));
+            });
             dataPort.onMessage.addListener(({data, error}) => {
                 if (error) {
                     reject(error);

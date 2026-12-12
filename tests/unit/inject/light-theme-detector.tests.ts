@@ -76,4 +76,25 @@ describe('light-mode background detection', () => {
         jest.advanceTimersByTime(1100);
         expect(callback.mock.calls).toEqual([[false]]);
     });
+    it('uses the body background when it paints the transparent document canvas', () => {
+        const root = document.documentElement;
+        const body = {parentElement: root, classList: {contains: () => false}};
+        Object.defineProperty(document, 'body', {configurable: true, value: body});
+        // Return the root itself so this reproduces the early-loading HTML sample.
+        Object.defineProperty(root, 'closest', {configurable: true, value: () => null});
+        Object.defineProperty(document, 'elementFromPoint', {configurable: true, value: () => root});
+        const compute = jest.spyOn(globalThis, 'getComputedStyle').mockImplementation((element) => ({
+            backgroundColor: element === (body as unknown as Element) ? 'rgb(0, 0, 0)' : 'rgba(0, 0, 0, 0)',
+            backgroundImage: 'none',
+            color: 'rgb(255, 255, 255)',
+            colorScheme: 'normal',
+        }) as CSSStyleDeclaration);
+        try {
+            const callback = jest.fn();
+            runLightThemeDetector(callback);
+            expect(callback).toHaveBeenCalledWith(true);
+        } finally {
+            compute.mockRestore();
+        }
+    });
 });

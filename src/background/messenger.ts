@@ -101,17 +101,26 @@ export default class Messenger {
             default:
                 return;
         }
-        promise.then((data) => port.postMessage({data}))
-            .catch((error) => port.postMessage({error}));
+        let connected = true;
+        port.onDisconnect.addListener(() => connected = false);
+        promise.then((data) => {
+            if (connected) {
+                port.postMessage({data});
+            }
+        }).catch((error) => {
+            if (connected) {
+                port.postMessage({error: error instanceof Error ? error.message : String(error)});
+            }
+        });
     }
 
     private static onUIMessage({type, data}: MessageUItoBG, sendResponse: (response: {data?: ExtensionData | DevToolsData | TabInfo; error?: string}) => void) {
         switch (type) {
             case MessageTypeUItoBG.GET_DATA:
-                Messenger.adapter.collect().then((data) => sendResponse({data}));
+                Messenger.adapter.collect().then((data) => sendResponse({data})).catch((error) => sendResponse({error: error instanceof Error ? error.message : String(error)}));
                 break;
             case MessageTypeUItoBG.GET_DEVTOOLS_DATA:
-                Messenger.adapter.collectDevToolsData().then((data) => sendResponse({data}));
+                Messenger.adapter.collectDevToolsData().then((data) => sendResponse({data})).catch((error) => sendResponse({error: error instanceof Error ? error.message : String(error)}));
                 break;
             case MessageTypeUItoBG.SUBSCRIBE_TO_CHANGES:
                 Messenger.changeListenerCount++;

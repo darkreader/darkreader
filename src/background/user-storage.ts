@@ -1,3 +1,4 @@
+import {AutomationMode} from '../utils/automation';
 import {ThemeEngine} from '../generators/theme-engines';
 import {DEFAULT_SETTINGS, DEFAULT_THEME} from '../defaults';
 import type {UserSettings} from '../definitions';
@@ -20,6 +21,36 @@ export default class UserStorage {
     static async loadSettings(): Promise<void> {
         if (!UserStorage.settings) {
             UserStorage.settings = await UserStorage.loadSettingsFromStorage();
+            const {systemSchemeAutomationMigrated} = await readLocalStorage({systemSchemeAutomationMigrated: false});
+            if (!systemSchemeAutomationMigrated) {
+                UserStorage.set({automation: {enabled: true, mode: AutomationMode.SYSTEM, behavior: 'Scheme'}});
+                await UserStorage.saveSettings();
+                await writeLocalStorage({systemSchemeAutomationMigrated: true});
+            }
+            const {whiteLightBackgroundMigrated} = await readLocalStorage({whiteLightBackgroundMigrated: false});
+            if (!whiteLightBackgroundMigrated) {
+                const settings = UserStorage.settings;
+                const themes = [settings.theme, ...settings.presets.map((preset) => preset.theme), ...settings.customThemes.map((site) => site.theme)];
+                let changed = false;
+                for (const theme of themes) {
+                    if (theme.lightSchemeBackgroundColor?.toLowerCase() === '#dcdad7') {
+                        theme.lightSchemeBackgroundColor = '#ffffff';
+                        changed = true;
+                    }
+                }
+                if (changed) {
+                    await writeLocalStorage(settings);
+                    if (settings.syncSettings) {
+                        try {
+                            await writeSyncStorage(settings);
+                        } catch (error) {
+                            logWarn('Could not synchronize the light background migration:', error);
+                            return;
+                        }
+                    }
+                }
+                await writeLocalStorage({whiteLightBackgroundMigrated: true});
+            }
         }
     }
 

@@ -14,7 +14,7 @@ export const DEFAULT_COLORS = {
         text: '#e8e6e3',
     },
     lightScheme: {
-        background: '#dcdad7',
+        background: '#ffffff',
         text: '#181a1b',
     },
 };

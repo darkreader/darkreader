@@ -42,8 +42,8 @@ describe('light-mode background detection', () => {
             removeEventListener: jest.fn(),
         });
         mockGlobal('getComputedStyle', (element: unknown) => ({
-            backgroundColor: element === root ? background : 'rgba(0, 0, 0, 0)',
-            color: element === root ? 'rgb(255, 255, 255)' : 'rgb(24, 26, 27)',
+            backgroundColor: element === (root as unknown as Element) ? background : 'rgba(0, 0, 0, 0)',
+            color: element === (root as unknown as Element) ? 'rgb(255, 255, 255)' : 'rgb(24, 26, 27)',
             colorScheme: 'normal',
         }));
     });
@@ -67,6 +67,23 @@ describe('light-mode background detection', () => {
         jest.advanceTimersByTime(1100);
         expect(callback.mock.calls).toEqual([[true]]);
         expect(sheet.disabled).toBe(false);
+    });
+
+    it('keeps a light document classified light when most viewport samples are dark player content', () => {
+        background = 'rgb(255, 255, 255)';
+        const root = document.documentElement;
+        const body = {parentElement: root, classList: {contains: () => false}};
+        Object.defineProperty(document, 'body', {configurable: true, value: body});
+        const player = {parentElement: body, closest: () => null};
+        Object.defineProperty(document, 'elementFromPoint', {configurable: true, value: () => player});
+        jest.spyOn(globalThis, 'getComputedStyle').mockImplementation((element) => ({
+            backgroundColor: element === (player as unknown as Element) ? 'rgb(20, 20, 20)' : element === (root as unknown as Element) ? 'rgb(255, 255, 255)' : 'rgba(0, 0, 0, 0)',
+            color: 'rgb(0, 0, 0)',
+            colorScheme: 'normal',
+        }) as CSSStyleDeclaration);
+        const callback = jest.fn();
+        runLightThemeDetector(callback);
+        expect(callback).toHaveBeenCalledWith(false);
     });
 
     it('preserves a light native background despite a transparent dark-text sample', () => {

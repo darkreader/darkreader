@@ -9,6 +9,7 @@ const COLOR_SCHEME_META_SELECTOR = 'meta[name="color-scheme"]';
 function hasNativeDarkBackground(): boolean {
     let dark = 0;
     let light = 0;
+    const samples: Array<{tag: string; background: string; x: number; y: number}> = [];
     const columns = 4;
     const rows = 4;
     for (let row = 0; row < rows; row++) {
@@ -45,6 +46,9 @@ function hasNativeDarkBackground(): boolean {
                 }
             }
             brightness += remainingAlpha;
+            const pointX = (column + 0.5) * innerWidth / columns;
+            const pointY = (row + 0.5) * innerHeight / rows;
+            samples.push({tag: element?.tagName ?? 'unknown', background: `${Math.round(brightness * 100)}%`, x: Math.round(pointX), y: Math.round(pointY)});
             if (brightness < 0.5) {
                 dark++;
             } else {
@@ -52,7 +56,18 @@ function hasNativeDarkBackground(): boolean {
             }
         }
     }
-    recordThemeDiagnostic('background-samples', {dark, light});
+    const rootStyle = getComputedStyle(document.documentElement);
+    const rootColor = parseColorWithCache(rootStyle.backgroundColor);
+    const bodyColor = document.body ? parseColorWithCache(getComputedStyle(document.body).backgroundColor) : null;
+    const canvasLightness = rootColor && bodyColor
+        ? getSRGBLightness(rootColor.r, rootColor.g, rootColor.b) * (rootColor.a ?? 1) +
+            getSRGBLightness(bodyColor.r, bodyColor.g, bodyColor.b) * (bodyColor.a ?? 1) * (1 - (rootColor.a ?? 1)) +
+            (1 - (rootColor.a ?? 1)) * (1 - (bodyColor.a ?? 1))
+        : null;
+    recordThemeDiagnostic('background-samples', {dark, light, samples, canvasLightness});
+    if (canvasLightness != null && canvasLightness > 0.8) {
+        return false;
+    }
     return dark > light;
 }
 

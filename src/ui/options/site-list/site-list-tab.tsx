@@ -1,4 +1,5 @@
 import {m} from 'malevic';
+import {getLocalMessage} from '../../../utils/locales';
 
 import type {ViewProps} from '../../../definitions';
 
@@ -17,8 +18,8 @@ export function SiteListTab(props: ViewProps): Malevic.Child {
     }
 
     const label = enabledByDefault ?
-        'Disable on these websites' :
-        'Enable on these websites';
+        getLocalMessage('site_list_disabled') :
+        getLocalMessage('site_list_enabled');
 
     const sites = enabledByDefault
         ? settings.disabledFor
@@ -28,6 +29,11 @@ export function SiteListTab(props: ViewProps): Malevic.Child {
         <SiteList
             siteList={sites}
             onChange={onSiteListChange}
+        />
+        <label class="site-list-tab__label">Light mode — {label}</label>
+        <SiteList
+            siteList={enabledByDefault ? settings.disabledForLight : settings.enabledForLight}
+            onChange={(sites: string[]) => props.actions.changeSettings(enabledByDefault ? {disabledForLight: sites} : {enabledForLight: sites})}
         />
         <ClearSiteList {...props} />
     </div>;

@@ -21,7 +21,10 @@
         "strictPropertyInitialization": false,
         "inlineSourceMap": true,
         "paths": {
-            "@plus/*": ["../../src/stubs/*"]
+            "@plus/*": ["../../src/stubs/*"],
+            "definitions": ["../../src/definitions"],
+            "utils/*": ["../../src/utils/*"],
+            "background/*": ["../../src/background/*"]
         }
     }
 }

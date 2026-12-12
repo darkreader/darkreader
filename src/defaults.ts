@@ -84,6 +84,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
     }),
     enabledByDefault: true,
     enabledFor: [],
+    enabledForLight: [],
+    disabledForLight: [],
     disabledFor: [],
     changeBrowserTheme: false,
     syncSettings: true,
@@ -107,4 +109,5 @@ export const DEFAULT_SETTINGS: UserSettings = {
     enableForProtectedPages: false,
     enableContextMenus: false,
     detectDarkTheme: true,
+    convertDarkSitesToLight: true,
 };

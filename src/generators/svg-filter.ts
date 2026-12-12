@@ -37,7 +37,7 @@ function toSVGMatrix(matrix: number[][]): string {
 }
 
 export function getSVGFilterMatrixValue(config: Theme): string {
-    return toSVGMatrix(createFilterMatrix(config));
+    return toSVGMatrix(createFilterMatrix(config.lightenDarkTheme ? {...config, mode: 1} : config));
 }
 
 export function getSVGReverseFilterMatrixValue(): string {

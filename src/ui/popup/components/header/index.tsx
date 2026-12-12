@@ -25,15 +25,16 @@ type HeaderProps = ExtWrapper & {
 export function getAutomationMessage(props: {data: ExtensionData}) {
     const {data} = props;
     const isAutomation = data.settings.automation.enabled;
+    const isDark = data.forcedScheme ? data.forcedScheme === 'dark' : data.isEnabled;
     const isTimeAutomation = data.settings.automation.mode === AutomationMode.TIME;
     const isLocationAutomation = data.settings.automation.mode === AutomationMode.LOCATION;
     return isAutomation
         ? (
             isTimeAutomation
-                ? (data.isEnabled ? getLocalMessage('auto_night_time') : getLocalMessage('auto_day_time'))
+                ? (isDark ? getLocalMessage('auto_night_time') : getLocalMessage('auto_day_time'))
                 : isLocationAutomation
-                    ? data.isEnabled ? getLocalMessage('auto_night_at_location') : getLocalMessage('auto_day_at_location')
-                    : data.isEnabled ? getLocalMessage('auto_system_is_dark') : getLocalMessage('auto_system_is_light')
+                    ? isDark ? getLocalMessage('auto_night_at_location') : getLocalMessage('auto_day_at_location')
+                    : isDark ? getLocalMessage('auto_system_is_dark') : getLocalMessage('auto_system_is_light')
         )
         : getLocalMessage('configure_automation');
 }
@@ -57,8 +58,12 @@ export function getSiteToggleMessage(props: ExtWrapper) {
         getLocalMessage('page_protected')
         : isFile && !data.isAllowedFileSchemeAccess ?
             getLocalMessage('local_files_forbidden')
+            : (tab.effectiveMode === 0) && tab.lightModeDetection === false ?
+                getLocalMessage('light_page_preserved')
+                : (tab.effectiveMode === 0) && tab.lightModeDetection === true ?
+                    getLocalMessage('dark_page_lightened')
             : tab.isInDarkList ?
-                getLocalMessage('page_in_dark_list')
+                getLocalMessage('dark_site_excluded')
                 : tab.isDarkThemeDetected ?
                     getLocalMessage('dark_theme_detected')
                     : getLocalMessage('configure_site_toggle');

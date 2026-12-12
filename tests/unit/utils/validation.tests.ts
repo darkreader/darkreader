@@ -53,6 +53,8 @@ test('Settings Validation', () => {
     expect(defaultSet).toEqual(DEFAULT_SETTINGS);
 
     const wonkySet = {
+        enabledForLight: [],
+    disabledForLight: [],
         schemeVersion: 'x',
         enabled: '',
         fetchNews: null as boolean | null,
@@ -122,6 +124,7 @@ test('Settings Validation', () => {
         enableForProtectedPages: 'ok',
         enableContextMenus: 'yes',
         detectDarkTheme: 'no',
+        convertDarkSitesToLight: 'invalid',
     };
     validation = validateSettings(wonkySet as any);
     expect(validation.errors.length).toBeGreaterThan(0);
@@ -183,6 +186,8 @@ test('Settings Validation', () => {
         ],
         disabledFor: ['a.com', 'b.com'],
         enabledFor: ['c.com'],
+        enabledForLight: [],
+    disabledForLight: [],
         enabledByDefault: false,
         changeBrowserTheme: true,
         syncSettings: false,
@@ -206,9 +211,21 @@ test('Settings Validation', () => {
         enableForProtectedPages: true,
         enableContextMenus: true,
         detectDarkTheme: true,
+        convertDarkSitesToLight: true,
     };
     const validSetCopy = JSON.parse(JSON.stringify(validSet));
     validation = validateSettings(validSet);
     expect(validation.errors).toEqual([]);
     expect(validSet).toEqual(validSetCopy);
+});
+
+
+test('validates site scheme overrides and excludes runtime conversion state from saved themes', () => {
+    const valid = {...DEFAULT_THEME, siteScheme: 'dark' as const, lightenDarkTheme: true};
+    expect(validateTheme(valid).errors).toEqual([]);
+    expect(valid.siteScheme).toBe('dark');
+    expect(valid.lightenDarkTheme).toBeUndefined();
+    const invalid = {...DEFAULT_THEME, siteScheme: 'invalid'} as unknown as Theme;
+    expect(validateTheme(invalid).errors.length).toBeGreaterThan(0);
+    expect(invalid.siteScheme).toBeUndefined();
 });

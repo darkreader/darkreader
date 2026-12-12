@@ -14,7 +14,7 @@ type MoreToggleSettingsProps = ExtWrapper & {
 };
 
 export default function MoreToggleSettings({data, actions, isExpanded, onClose}: MoreToggleSettingsProps) {
-    const isSystemAutomation = data.settings.automation.mode === AutomationMode.SYSTEM;
+    const isSystemAutomation = data.settings.automation.enabled && data.settings.automation.mode === AutomationMode.SYSTEM;
     const locationSettings = data.settings.location;
     const values = {
         'latitude': {
@@ -74,7 +74,7 @@ export default function MoreToggleSettings({data, actions, isExpanded, onClose}:
     }
 
     function changeAutomationMode(mode: Automation['mode']) {
-        actions.changeSettings({automation: {...data.settings.automation, ...{mode, enabled: Boolean(mode)}}});
+        actions.changeSettings({automation: {...data.settings.automation, ...{mode, enabled: Boolean(mode)}, ...(mode === AutomationMode.SYSTEM ? {behavior: 'Scheme' as const} : {})}});
     }
 
     return (

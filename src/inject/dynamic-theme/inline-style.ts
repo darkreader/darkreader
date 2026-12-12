@@ -292,7 +292,7 @@ export function stopWatchingForInlineStyles(): void {
 let inlineStyleCache = new WeakMap<HTMLElement, string>();
 let svgInversionCache = new WeakSet<SVGSVGElement>();
 let svgAnalysisConditionCache = new WeakMap<SVGSVGElement, boolean>();
-const themeProps: Array<keyof Theme> = ['brightness', 'contrast', 'grayscale', 'sepia', 'mode'];
+const themeProps: Array<keyof Theme> = ['brightness', 'contrast', 'grayscale', 'sepia', 'mode', 'lightenDarkTheme'];
 
 function shouldAnalyzeSVGAsImage(svg: SVGSVGElement) {
     if (svgAnalysisConditionCache.has(svg)) {
@@ -319,6 +319,10 @@ function getThemeKey(theme: Theme): string {
     for (let i = 0; i < themeProps.length; i++) {
         const prop = themeProps[i];
         themeKey += `${prop}="${theme[prop]}" `;
+    }
+    if (prevTheme && (prevTheme.mode !== theme.mode || prevTheme.lightenDarkTheme !== theme.lightenDarkTheme)) {
+        svgInversionCache = new WeakSet();
+        document.querySelectorAll('[data-darkreader-inline-invert]').forEach((element) => element.removeAttribute('data-darkreader-inline-invert'));
     }
     prevTheme = theme;
     return themeKey;
@@ -528,7 +532,7 @@ export function overrideInlineStyle(element: HTMLElement, theme: Theme, ignoreIn
 
     const isSVGElement = element instanceof SVGElement;
     const svg = isSVGElement ? element.ownerSVGElement ?? (element instanceof SVGSVGElement ? element : null) : null;
-    if (isSVGElement && theme.mode === 1 && svg) {
+    if (isSVGElement && (theme.mode === 1 || theme.lightenDarkTheme) && svg) {
         if (svgInversionCache.has(svg)) {
             return;
         }
@@ -539,10 +543,14 @@ export function overrideInlineStyle(element: HTMLElement, theme: Theme, ignoreIn
                 svgString = svgString.replaceAll('<style class="darkreader darkreader--sync" media="screen"></style>', '');
                 const dataURL = `data:image/svg+xml;base64,${btoa(svgString)}`;
                 getImageDetails(dataURL).then((details) => {
-                    if (
+                    if (asyncCancelled || !prevTheme || prevTheme.mode !== theme.mode || prevTheme.lightenDarkTheme !== theme.lightenDarkTheme) {
+                        return;
+                    }
+                    const shouldInvert = theme.lightenDarkTheme ?
+                        details.isLight && details.isTransparent :
                         (details.isDark && details.isTransparent) ||
-                        (details.isLarge && details.isLight && !details.isTransparent)
-                    ) {
+                        (details.isLarge && details.isLight && !details.isTransparent);
+                    if (shouldInvert) {
                         svg.setAttribute('data-darkreader-inline-invert', '');
                     } else {
                         svg.removeAttribute('data-darkreader-inline-invert');

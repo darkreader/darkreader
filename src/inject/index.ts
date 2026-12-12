@@ -1,4 +1,5 @@
 import type {DebugMessageBGtoCS, MessageBGtoCS, MessageCStoBG, MessageCStoUI, MessageUItoCS} from '../definitions';
+import {ThemeEngine} from '../generators/theme-engines';
 import {isSystemDarkModeEnabled, runColorSchemeChangeDetector, stopColorSchemeChangeDetector, emulateColorScheme} from '../utils/media-query';
 import {DebugMessageTypeBGtoCS, MessageTypeBGtoCS, MessageTypeCStoBG, MessageTypeCStoUI, MessageTypeUItoCS} from '../utils/message';
 import {generateUID} from '../utils/uid';
@@ -6,7 +7,7 @@ import {HOMEPAGE_URL} from '../utils/links';
 import {activateTheme} from '@plus/utils/theme';
 
 import {writeEnabledForHost} from './cache';
-import {runDarkThemeDetector, stopDarkThemeDetector} from './detector';
+import {runDarkThemeDetector, runLightThemeDetector, stopDarkThemeDetector} from './detector';
 import {createOrUpdateDynamicTheme, removeDynamicTheme, cleanDynamicThemeCache} from './dynamic-theme';
 import {collectCSS} from './dynamic-theme/css-collection';
 import {createOrUpdateStyle, removeStyle} from './style';
@@ -17,6 +18,7 @@ declare const __DEBUG__: boolean;
 declare const __TEST__: boolean;
 
 let unloaded = false;
+let themeRevision = 0;
 
 let darkReaderDynamicThemeStateForTesting: 'loading' | 'ready' = 'loading';
 
@@ -112,13 +114,30 @@ function onMessage(message: MessageBGtoCS | MessageUItoCS | DebugMessageBGtoCS) 
     switch (message.type) {
         case MessageTypeBGtoCS.ADD_CSS_FILTER:
         case MessageTypeBGtoCS.ADD_STATIC_THEME: {
-            const {css, detectDarkTheme, detectorHints} = message.data;
+            stopDarkThemeDetector();
+            const revision = ++themeRevision;
+            const {css, detectDarkTheme, detectorHints, theme} = message.data;
             removeDynamicTheme();
             createOrUpdateStyle(css, message.type === MessageTypeBGtoCS.ADD_STATIC_THEME ? 'static' : 'filter');
             writeEnabledForHost(true);
             if (detectDarkTheme) {
                 runDarkThemeDetector((hasDarkTheme) => {
+                    if (revision !== themeRevision) {
+                        return;
+                    }
+                    if (theme.mode === 0 && !hasDarkTheme) {
+                        removeStyle();
+                        removeSVGFilter();
+                        writeEnabledForHost(false);
+                        return;
+                    }
                     if (hasDarkTheme) {
+                        if (theme.mode === 0 && theme.engine !== ThemeEngine.staticTheme) {
+                            if (!theme.lightenDarkTheme) {
+                                onDarkThemeDetected(true);
+                            }
+                            return;
+                        }
                         removeStyle();
                         onDarkThemeDetected();
                     }
@@ -127,14 +146,31 @@ function onMessage(message: MessageBGtoCS | MessageUItoCS | DebugMessageBGtoCS) 
             break;
         }
         case MessageTypeBGtoCS.ADD_SVG_FILTER: {
-            const {css, svgMatrix, svgReverseMatrix, detectDarkTheme, detectorHints} = message.data;
+            stopDarkThemeDetector();
+            const revision = ++themeRevision;
+            const {css, svgMatrix, svgReverseMatrix, detectDarkTheme, detectorHints, theme} = message.data;
             removeDynamicTheme();
             createOrUpdateSVGFilter(svgMatrix, svgReverseMatrix);
             createOrUpdateStyle(css, 'filter');
             writeEnabledForHost(true);
             if (detectDarkTheme) {
                 runDarkThemeDetector((hasDarkTheme) => {
+                    if (revision !== themeRevision) {
+                        return;
+                    }
+                    if (theme.mode === 0 && !hasDarkTheme) {
+                        removeStyle();
+                        removeSVGFilter();
+                        writeEnabledForHost(false);
+                        return;
+                    }
                     if (hasDarkTheme) {
+                        if (theme.mode === 0) {
+                            if (!theme.lightenDarkTheme) {
+                                onDarkThemeDetected(true);
+                            }
+                            return;
+                        }
                         removeStyle();
                         removeSVGFilter();
                         onDarkThemeDetected();
@@ -144,17 +180,39 @@ function onMessage(message: MessageBGtoCS | MessageUItoCS | DebugMessageBGtoCS) 
             break;
         }
         case MessageTypeBGtoCS.ADD_DYNAMIC_THEME: {
+            stopDarkThemeDetector();
+            const revision = ++themeRevision;
             const {theme, fixes, isIFrame, detectDarkTheme, detectorHints} = message.data;
             removeStyle();
-            createOrUpdateDynamicTheme(theme, fixes, isIFrame);
+            removeSVGFilter();
+            if (!detectDarkTheme || (theme.mode === 1 && detectorHints?.length > 0)) {
+                createOrUpdateDynamicTheme(theme, fixes, isIFrame);
+            }
             writeEnabledForHost(true);
             if (detectDarkTheme) {
-                runDarkThemeDetector((hasDarkTheme) => {
+                const detect = theme.mode === 0 ? runLightThemeDetector : runDarkThemeDetector;
+                detect((hasDarkTheme) => {
+                    if (revision !== themeRevision) {
+                        return;
+                    }
+                    if (theme.mode === 0) {
+                        sendMessage({type: MessageTypeCStoBG.LIGHT_MODE_DETECTED, scriptId, data: {hasDarkTheme}});
+                        if (hasDarkTheme) {
+                            createOrUpdateDynamicTheme({...theme, lightenDarkTheme: true}, fixes, isIFrame);
+                            writeEnabledForHost(true);
+                        } else {
+                            removeDynamicTheme();
+                            writeEnabledForHost(false);
+                        }
+                        return;
+                    }
                     if (hasDarkTheme) {
                         removeDynamicTheme();
                         onDarkThemeDetected();
+                    } else {
+                        createOrUpdateDynamicTheme({...theme, lightenDarkTheme: false}, fixes, isIFrame);
                     }
-                }, detectorHints);
+                }, theme.mode === 0 ? null : detectorHints);
             }
             if (__TEST__) {
                 darkReaderDynamicThemeStateForTesting = 'ready';
@@ -168,6 +226,7 @@ function onMessage(message: MessageBGtoCS | MessageUItoCS | DebugMessageBGtoCS) 
             break;
         case MessageTypeBGtoCS.UNSUPPORTED_SENDER:
         case MessageTypeBGtoCS.CLEAN_UP:
+            themeRevision++;
             removeStyle();
             removeSVGFilter();
             removeDynamicTheme();
@@ -246,9 +305,11 @@ function onResume() {
     sendConnectionOrResumeMessage(MessageTypeCStoBG.DOCUMENT_RESUME);
 }
 
-function onDarkThemeDetected() {
-    writeEnabledForHost(false);
-    sendMessage({type: MessageTypeCStoBG.DARK_THEME_DETECTED});
+function onDarkThemeDetected(keepEnabled = false) {
+    if (!keepEnabled) {
+        writeEnabledForHost(false);
+    }
+    sendMessage({type: MessageTypeCStoBG.DARK_THEME_DETECTED, scriptId, data: {lightMode: keepEnabled}});
 }
 
 // Thunderbird does not have "tabs", and emails aren't 'frozen' or 'cached'.

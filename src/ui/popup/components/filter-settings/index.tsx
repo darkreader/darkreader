@@ -2,7 +2,7 @@ import {m} from 'malevic';
 
 import type {ExtWrapper, Theme} from '../../../../definitions';
 import {getLocalMessage} from '../../../../utils/locales';
-import {isURLInList} from '../../../../utils/url';
+import {getURLHostOrProtocol, isURLInList} from '../../../../utils/url';
 import {UpDown} from '../../../controls';
 import CustomSettingsToggle from '../custom-settings-toggle';
 
@@ -19,6 +19,18 @@ export default function FilterSettings({data, actions}: ExtWrapper, ...children:
         } else {
             actions.setTheme(config);
         }
+    }
+
+    function setSiteScheme(mode: number | null) {
+        const siteTheme = {...theme};
+        if (mode === null) {
+            delete siteTheme.siteScheme;
+        } else {
+            siteTheme.siteScheme = mode === 1 ? 'dark' : 'light';
+        }
+        const customThemes = data.settings.customThemes.filter((site) => site !== custom);
+        customThemes.push({url: custom ? custom.url : [getURLHostOrProtocol(data.activeTab.url)], theme: siteTheme});
+        actions.changeSettings({customThemes});
     }
 
     const brightness = (
@@ -71,7 +83,7 @@ export default function FilterSettings({data, actions}: ExtWrapper, ...children:
 
     return (
         <section class="filter-settings">
-            <ModeToggle mode={theme.mode} onChange={(mode) => setConfig({mode})} />
+            <ModeToggle effectiveMode={data.activeTab.effectiveMode} mode={custom?.theme.siteScheme ? custom.theme.siteScheme === 'dark' ? 1 : 0 : null} onChange={setSiteScheme} />
             {brightness}
             {contrast}
             {sepia}

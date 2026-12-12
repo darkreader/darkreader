@@ -136,6 +136,10 @@ export function validateSettings(settings: Partial<UserSettings>): SettingValida
         return presetValidator.errors.length === 0;
     });
 
+    validateProperty(settings, 'disabledForLight', isArray, DEFAULT_SETTINGS);
+    validateArray(settings, 'disabledForLight', isNonEmptyString);
+    validateProperty(settings, 'enabledForLight', isArray, DEFAULT_SETTINGS);
+    validateArray(settings, 'enabledForLight', isNonEmptyString);
     validateProperty(settings, 'enabledFor', isArray, DEFAULT_SETTINGS);
     validateArray(settings, 'enabledFor', isNonEmptyString);
     validateProperty(settings, 'disabledFor', isArray, DEFAULT_SETTINGS);
@@ -184,6 +188,7 @@ export function validateSettings(settings: Partial<UserSettings>): SettingValida
     validateProperty(settings, 'enableForProtectedPages', isBoolean, DEFAULT_SETTINGS);
     validateProperty(settings, 'enableContextMenus', isBoolean, DEFAULT_SETTINGS);
     validateProperty(settings, 'detectDarkTheme', isBoolean, DEFAULT_SETTINGS);
+    validateProperty(settings, 'convertDarkSitesToLight', isBoolean, DEFAULT_SETTINGS);
 
     return {errors, settings};
 }
@@ -200,6 +205,8 @@ export function validateTheme(theme: Partial<Theme> | null | undefined): ThemeVa
 
     const {validateProperty, errors} = createValidator();
     validateProperty(theme, 'mode', isOneOf(0, 1), DEFAULT_THEME);
+    validateProperty(theme, 'siteScheme', (value: unknown) => value == null || value === 'dark' || value === 'light', DEFAULT_THEME);
+    delete theme.lightenDarkTheme;
     validateProperty(theme, 'brightness', isNumberBetween(0, 200), DEFAULT_THEME);
     validateProperty(theme, 'contrast', isNumberBetween(0, 200), DEFAULT_THEME);
     validateProperty(theme, 'grayscale', isNumberBetween(0, 100), DEFAULT_THEME);

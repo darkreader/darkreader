@@ -83,7 +83,13 @@ export function setWindowTheme(theme: Theme): void {
         return obj;
     }, {});
     if (typeof browser !== 'undefined' && browser.theme && browser.theme.update) {
-        browser.theme.update({colors});
+        browser.theme.update({
+            colors,
+            properties: {
+                color_scheme: theme.mode === 1 ? 'dark' : 'light',
+                content_color_scheme: 'system',
+            },
+        });
     }
 }
 

@@ -49,6 +49,8 @@ export async function readSyncStorage<T extends {[key: string]: any}>(defaults: 
                 return;
             }
 
+            syncRecordPartCounts.clear();
+
             for (const key in sync) {
                 // Just to be sure: https://github.com/darkreader/darkreader/issues/7270
                 // The value of sync[key] shouldn't be null.
@@ -59,6 +61,7 @@ export async function readSyncStorage<T extends {[key: string]: any}>(defaults: 
                 if (!metaKeysCount) {
                     continue;
                 }
+                syncRecordPartCounts.set(key, metaKeysCount);
 
                 let string = '';
                 for (let i = 0; i < metaKeysCount; i++) {
@@ -157,6 +160,8 @@ function getSyncRecordSize(key: string, value: any): number {
     return key.length + new TextEncoder().encode(JSON.stringify(value)).length;
 }
 
+const syncRecordPartCounts = new Map<string, number>();
+
 function prepareSyncStorage<T extends {[key: string]: any}>(values: T): {[key: string]: any} {
     const prepared: {[key: string]: any} = {...values};
     // Firefox doesn't expose the constant but uses the same value
@@ -168,10 +173,16 @@ function prepareSyncStorage<T extends {[key: string]: any}>(values: T): {[key: s
         // Source: https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage/sync
         if (getSyncRecordSize(key, value) > quota) {
             const string = JSON.stringify(value);
-            const chunkLength = Math.floor((quota - key.length - 10) / 6);
             let count = 0;
-            for (let start = 0; start < string.length; start += chunkLength) {
-                prepared[getSplitKey(key, count++)] = string.substring(start, start + chunkLength);
+            for (let start = 0; start < string.length; count++) {
+                const partKey = getSplitKey(key, count);
+                let end = Math.min(string.length, start + quota);
+                let excess: number;
+                while ((excess = getSyncRecordSize(partKey, string.substring(start, end)) - quota) > 0) {
+                    end -= Math.min(excess, Math.ceil((end - start) / 2));
+                }
+                prepared[partKey] = string.substring(start, end);
+                start = end;
             }
             prepared[key] = {
                 __meta_split_count: count,
@@ -182,27 +193,8 @@ function prepareSyncStorage<T extends {[key: string]: any}>(values: T): {[key: s
 }
 
 export async function writeSyncStorage<T extends {[key: string]: any}>(values: T): Promise<void> {
-    const keys = Object.keys(values);
-
-    const prevCounts = await new Promise<{[key: string]: number}>((resolve) => {
-        chrome.storage.sync.get(keys, (stored: any) => {
-            if (chrome.runtime.lastError) {
-                console.error(chrome.runtime.lastError.message);
-                resolve({});
-                return;
-            }
-            const counts: {[key: string]: number} = {};
-            for (const key of keys) {
-                const count = stored && stored[key] && stored[key].__meta_split_count;
-                if (count) {
-                    counts[key] = count;
-                }
-            }
-            resolve(counts);
-        });
-    });
-
     const packaged = prepareSyncStorage(values);
+
     await new Promise<void>((resolve, reject) => {
         chrome.storage.sync.set(packaged, () => {
             if (chrome.runtime.lastError) {
@@ -213,13 +205,17 @@ export async function writeSyncStorage<T extends {[key: string]: any}>(values: T
         });
     });
 
-    // Remove parts left by longer values
     const stale: string[] = [];
-    for (const key of keys) {
-        const prevCount = prevCounts[key] ?? 0;
+    for (const key of Object.keys(values)) {
+        const prevCount = syncRecordPartCounts.get(key) ?? 0;
         const count = (packaged[key] && packaged[key].__meta_split_count) || 0;
         for (let i = count; i < prevCount; i++) {
             stale.push(getSplitKey(key, i));
+        }
+        if (count > 0) {
+            syncRecordPartCounts.set(key, count);
+        } else {
+            syncRecordPartCounts.delete(key);
         }
     }
     if (stale.length > 0) {

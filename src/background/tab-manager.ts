@@ -8,6 +8,7 @@ import {getURLHostOrProtocol} from '../utils/url';
 import IconManager from './icon-manager';
 
 import {makeFirefoxHappy} from './make-firefox-happy';
+import {validateFileFetchRequest} from './utils/fetch-validation';
 import {ASSERT, logInfo, logWarn} from './utils/log';
 import type {FileLoader} from './utils/network';
 import {createFileLoader} from './utils/network';
@@ -252,6 +253,19 @@ export default class TabManager {
                         }
                     }
                     const {url, responseType, mimeType, origin} = message.data;
+                    // Security: only file: documents may fetch local stylesheets,
+                    // and only as CSS text (see validateFileFetchRequest).
+                    const validation = validateFileFetchRequest({
+                        url,
+                        senderUrl: sender.url || '',
+                        mimeType,
+                        responseType,
+                    });
+                    if (!validation.allowed) {
+                        logWarn('Rejected file: request', {url, senderUrl: sender.url || '', mimeType, responseType, reason: validation.error});
+                        sendResponse({error: validation.error});
+                        return false;
+                    }
                     const forceCache = sender.tab ? !sender.tab.incognito : false;
                     if (!TabManager.fileLoader) {
                         TabManager.fileLoader = createFileLoader();

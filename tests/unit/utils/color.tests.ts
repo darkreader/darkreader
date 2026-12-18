@@ -61,9 +61,28 @@ test('Color parsing', () => {
     expect(parse('InfoBackground')).toEqual({r: 251, g: 252, b: 197, a: 1});
     expect(parse('-webkit-focus-ring-color')).toEqual({r: 229, g: 151, b: 0, a: 1});
 
+    expect(parse('color(srgb 1 1 1)')).toEqual({r: 255, g: 255, b: 255, a: 1});
+    expect(parse('color(srgb 0.999867 1.00006 1)')).toEqual({r: 255, g: 255, b: 255, a: 1});
+    expect(parse('color(srgb 0.225845 0.590611 0.259696 / 0.5)')).toEqual({r: 58, g: 151, b: 66, a: 0.5});
+    expect(parse('color(srgb 1 0 0/0.5)')).toEqual({r: 255, g: 0, b: 0, a: 0.5});
+    expect(parse('color(srgb 100% 50% 0% / 25%)')).toEqual({r: 255, g: 128, b: 0, a: 0.25});
+    expect(parse('color(srgb 1.09302 -0.22669 -0.150073)')).toEqual({r: 255, g: 0, b: 0, a: 1});
+    expect(parse('color(srgb 0.5 0.5 0.5 / 1.5)')).toEqual({r: 128, g: 128, b: 128, a: 1});
+    expect(parse('color(srgb 0.5 0.5 0.5 / -0.5)')).toEqual({r: 128, g: 128, b: 128, a: 0});
+    expect(parse('color(srgb 1 0 5.96046e-8 / 0.02)')).toEqual({r: 255, g: 0, b: 0, a: 0.02});
+    expect(parse('color(srgb 1 none 0)')).toEqual({r: 255, g: 0, b: 0, a: 1});
+    expect(parse('color(srgb 1 0 0 / none)')).toEqual({r: 255, g: 0, b: 0, a: 0});
+    expect(parse('color(srgb calc(infinity) calc(-infinity) calc(nan))')).toEqual({r: 255, g: 0, b: 0, a: 1});
+    expect(Object.is(parse('color(srgb -0 0 0)')!.r, 0)).toBe(true);
+
     expect(parse('sponge')).toBeNull();
     expect(parse('hsl(0, 0%, 0%) rgb(0, 0, 0)')).toBeNull();
     expect(parse('#hello')).toBeNull();
+    expect(parse('color(srgb 1. 0 0)')).toBeNull();
+    expect(parse('color(srgb 1 0.5)')).toBeNull();
+    expect(parse('color(srgb 1 0.5 0 /)')).toBeNull();
+    expect(parse('color(srgb 1 0.5 0 / 0.5 / 0.5)')).toBeNull();
+    expect(parse('color(srgb 1 0 0) color(srgb 0 1 0)')).toBeNull();
 });
 
 test('Stringify color', () => {
@@ -135,4 +154,101 @@ test('RGB numbers', () => {
     expect(getRGBValues('%')).toEqual(null);
     expect(getRGBValues('.')).toEqual(null);
     expect(getRGBValues('. . .')).toEqual(null);
+});
+
+test('DOM color parsing avoids canvas getImageData farbling', () => {
+    const serializedMap: Record<string, string> = {
+        '#000000': '#000000',
+        '#ffffff': '#ffffff',
+        'lab(100% 0 0)': 'lab(100 0 0)',
+        'color-mix(in srgb, lab(100 0 0) 100%, transparent)': 'color(srgb 0.999867 1.00006 1)',
+        'lab(0% 0 0)': '#000000',
+        'lab(100% 0 0 / 0)': 'lab(100 0 0 / 0)',
+        'color-mix(in srgb, lab(100 0 0 / 0) 100%, transparent)': 'color(srgb 0 0 0 / 0)',
+        'oklch(0.6 0.15 145 / 0.5)': 'oklch(0.6 0.15 145 / 0.5)',
+        'color-mix(in srgb, oklch(0.6 0.15 145 / 0.5) 100%, transparent)': 'color(srgb 0.225845 0.590611 0.259696 / 0.5)',
+        'oklch(from #ff0000 l c h)': 'oklch(0.627966 0.257704 29.2346)',
+        'color-mix(in srgb, oklch(0.627966 0.257704 29.2346) 100%, transparent)': 'color(srgb 1 0 0)',
+        'color-mix(in oklch, red 30%, blue)': 'oklch(0.504777 0.296558 301.606)',
+        'color-mix(in srgb, oklch(0.504777 0.296558 301.606) 100%, transparent)': 'color(srgb 0.535115 -0.15669 0.926398)',
+        'hwb(120 20% 30%)': '#33b333',
+        'hwb(120 20% 30% / 0.5)': 'rgba(51, 179, 51, 0.5)',
+        'color(display-p3 1 0 0)': 'color(display-p3 1 0 0)',
+        'color-mix(in srgb, color(display-p3 1 0 0) 100%, transparent)': 'color(srgb 1.09302 -0.22669 -0.150073)',
+        'lab(50% 40 30)': 'lab(50 40 30)',
+    };
+
+    let currentFillStyle = '#000000';
+    const clearRect = jest.fn();
+    const fillRect = jest.fn();
+    const getImageData = jest.fn(() => ({
+        data: new Uint8ClampedArray([255, 254, 254, 255]),
+    }));
+
+    const mockContext = {
+        get fillStyle() {
+            return currentFillStyle;
+        },
+        set fillStyle(value: string) {
+            if (Object.prototype.hasOwnProperty.call(serializedMap, value)) {
+                currentFillStyle = serializedMap[value];
+            }
+        },
+        clearRect,
+        fillRect,
+        getImageData,
+    };
+
+    const originalDocument = globalThis.document;
+    (globalThis as any).document = {
+        createElement: () => ({
+            width: 0,
+            height: 0,
+            getContext: () => mockContext,
+        }),
+    };
+
+    try {
+        jest.isolateModules(() => {
+            // eslint-disable-next-line @typescript-eslint/no-require-imports
+            const {parse: isolatedParse} = require('../../../src/utils/color') as {parse: typeof parse};
+
+            expect(isolatedParse('lab(100% 0 0)')).toEqual({r: 255, g: 255, b: 255, a: 1});
+            expect(isolatedParse('lab(0% 0 0)')).toEqual({r: 0, g: 0, b: 0, a: 1});
+            expect(isolatedParse('lab(100% 0 0 / 0)')).toEqual({r: 0, g: 0, b: 0, a: 0});
+            expect(isolatedParse('oklch(0.6 0.15 145 / 0.5)')).toEqual({r: 58, g: 151, b: 66, a: 0.5});
+            expect(isolatedParse('oklch(from #ff0000 l c h)')).toEqual({r: 255, g: 0, b: 0, a: 1});
+            expect(isolatedParse('color-mix(in oklch, red 30%, blue)')).toEqual({r: 136, g: 0, b: 236, a: 1});
+            expect(isolatedParse('hwb(120 20% 30%)')).toEqual({r: 51, g: 179, b: 51, a: 1});
+            expect(isolatedParse('hwb(120 20% 30% / 0.5)')).toEqual({r: 51, g: 179, b: 51, a: 0.5});
+            expect(isolatedParse('color(display-p3 1 0 0)')).toEqual({r: 255, g: 0, b: 0, a: 1});
+            expect(isolatedParse('lab(invalid)')).toBeNull();
+            expect(getImageData).not.toHaveBeenCalled();
+
+            // Fallback when color-mix() is not supported by an older browser
+            expect(isolatedParse('lab(50% 40 30)')).toEqual({r: 255, g: 254, b: 254, a: 1});
+            expect(clearRect).toHaveBeenCalledWith(0, 0, 1, 1);
+            expect(fillRect).toHaveBeenCalledWith(0, 0, 1, 1);
+            expect(getImageData).toHaveBeenCalledTimes(1);
+        });
+
+        (globalThis as any).document = {
+            createElement: () => ({
+                width: 0,
+                height: 0,
+                getContext: () => null,
+            }),
+        };
+        jest.isolateModules(() => {
+            // eslint-disable-next-line @typescript-eslint/no-require-imports
+            const {parse: isolatedParse} = require('../../../src/utils/color') as {parse: typeof parse};
+            expect(isolatedParse('lab(100% 0 0)')).toBeNull();
+        });
+    } finally {
+        if (originalDocument === undefined) {
+            delete (globalThis as any).document;
+        } else {
+            globalThis.document = originalDocument;
+        }
+    }
 });

@@ -495,13 +495,21 @@ export function getBgImageModifier(
 
             let url = getCSSURLValue(urlValue);
             const isURLEmpty = url.length === 0;
+            // A bare fragment (#id) references an element of the current
+            // document (an SVG filter or paint server). Resolving it against
+            // the base path would point at the page itself and make the
+            // browser re-fetch the whole document for every reference; leave
+            // it exactly as written.
+            const isSameDocumentFragment = url.startsWith('#');
             const {parentStyleSheet} = rule;
             const ownerNode = parentStyleSheet?.ownerNode;
             const scope = (parentStyleSheet && getSheetScope(parentStyleSheet)) ?? document;
             const baseURL = (parentStyleSheet && parentStyleSheet.href) ?
                 getCSSBaseBath(parentStyleSheet.href) :
                 ownerNode?.baseURI || location.origin;
-            url = getAbsoluteURL(baseURL, url);
+            if (!isSameDocumentFragment) {
+                url = getAbsoluteURL(baseURL, url);
+            }
 
             return async (theme: Theme): Promise<string | null> => {
                 if (isURLEmpty) {
@@ -576,6 +584,9 @@ export function getBgImageModifier(
                     if (blobURL) {
                         return `url("${blobURL}")`;
                     }
+                }
+                if (isSameDocumentFragment) {
+                    return urlValue;
                 }
                 return `url("${url}")`;;
             };

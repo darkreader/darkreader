@@ -169,6 +169,13 @@ export function replaceCSSRelativeURLsWithAbsolute($css: string, cssBasePath: st
     return $css.replace(cssURLRegex, (match) => {
         try {
             const url = getCSSURLValue(match);
+            // A bare fragment (#id) references an element of the current
+            // document (an SVG filter or paint server). Resolving it against
+            // the base path would point at the page itself and make the
+            // browser re-fetch the whole document for every reference.
+            if (url.startsWith('#')) {
+                return match;
+            }
             const absoluteURL = getAbsoluteURL(cssBasePath, url);
             const escapedURL = absoluteURL.replaceAll('\'', '\\\'');
             return `url('${escapedURL}')`;

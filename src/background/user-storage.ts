@@ -190,7 +190,7 @@ export default class UserStorage {
                 logWarn('Settings synchronization was disabled due to error:', chrome.runtime.lastError);
                 UserStorage.set({syncSettings: false});
                 await UserStorage.saveSyncSetting(false);
-                await writeLocalStorage(UserStorage.settings);
+                await writeLocalStorage(settings);
             }
         } else {
             await writeLocalStorage(settings);

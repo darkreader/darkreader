@@ -1,12 +1,12 @@
 import {m} from 'malevic';
 
-import {DEFAULT_SETTINGS} from '../../../../defaults';
 import type {ViewProps} from '../../../../definitions';
 import {ControlGroup, ResetButton} from '../../../controls';
+import {getCurrentThemePreset} from '../utils';
 
 export default function ResetButtonGroup(props: ViewProps) {
     function reset() {
-        props.actions.setTheme(DEFAULT_SETTINGS.theme);
+        getCurrentThemePreset(props).reset();
     }
 
     return (

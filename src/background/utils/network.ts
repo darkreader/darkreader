@@ -239,8 +239,25 @@ export function createFileLoader(): FileLoader {
             return {data};
         }
 
-        if (origin && hasTooManyFailures(origin)) {
-            return {error: new Error(`Too many failed requests for ${origin}`)};
+        // For file:// URLs, use the resource URL as failure key instead of origin
+        // (all file:// documents share opaque origin "null", which would cause
+        // failures from one document to block others)
+        // Use URL parsing for case-insensitive protocol detection
+        let protocol = '';
+        try {
+            protocol = new URL(url).protocol;
+        } catch {
+            // Invalid URL, will fail later
+        }
+        const isFileProtocol = protocol === 'file:';
+        const failureKey = isFileProtocol ? url : origin;
+
+        if (failureKey && hasTooManyFailures(failureKey)) {
+            // Generic error message for file: URLs to avoid leaking local paths
+            const errorMsg = isFileProtocol
+                ? 'Too many failed requests for local file'
+                : `Too many failed requests for ${failureKey}`;
+            return {error: new Error(errorMsg)};
         }
 
         if (limiter.loading(url)) {
@@ -254,8 +271,8 @@ export function createFileLoader(): FileLoader {
             return {data};
         } catch (error: any) {
             limiter.failed(url, error);
-            if (origin) {
-                countRequestFailure(origin);
+            if (failureKey) {
+                countRequestFailure(failureKey);
             }
             return {error};
         }

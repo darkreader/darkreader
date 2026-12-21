@@ -515,6 +515,12 @@ export function getBgImageModifier(
                 if (isURLEmpty) {
                     return "url('')";
                 }
+                // Same-document fragment: hand back the reference exactly as
+                // written, before any selector wait, cache read or network
+                // fetch — there is no image to load (#16385).
+                if (isSameDocumentFragment) {
+                    return urlValue;
+                }
 
                 let selector = rule.selectorText;
                 if (selector) {
@@ -584,9 +590,6 @@ export function getBgImageModifier(
                     if (blobURL) {
                         return `url("${blobURL}")`;
                     }
-                }
-                if (isSameDocumentFragment) {
-                    return urlValue;
                 }
                 return `url("${url}")`;;
             };

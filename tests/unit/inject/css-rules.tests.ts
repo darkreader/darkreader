@@ -1,18 +1,30 @@
+import {replaceCSSRelativeURLsWithAbsolute} from '../../../src/inject/dynamic-theme/css-rules';
+
 // Minimal anchor stub: getAbsoluteURL() resolves relative URLs through a
 // hidden <a> element, which doesn't exist in the Node test environment.
-const anchor: {href: string} = {href: ''};
-(globalThis as any).document = {
-    createElement: () => ({
-        set href(value: string) {
-            anchor.href = new URL(value, 'https://example.com/assets/').href;
-        },
-        get href() {
-            return anchor.href;
-        },
-    }),
-};
+// Installed per-test and removed afterwards so the global document is never
+// left pointing at this file's fixture.
+let anchor: {href: string};
+let originalDocument: unknown;
 
-import {replaceCSSRelativeURLsWithAbsolute} from '../../../src/inject/dynamic-theme/css-rules';
+beforeEach(() => {
+    originalDocument = (globalThis as any).document;
+    anchor = {href: ''};
+    (globalThis as any).document = {
+        createElement: () => ({
+            set href(value: string) {
+                anchor.href = new URL(value, 'https://example.com/assets/').href;
+            },
+            get href() {
+                return anchor.href;
+            },
+        }),
+    };
+});
+
+afterAll(() => {
+    (globalThis as any).document = originalDocument;
+});
 
 describe('replaceCSSRelativeURLsWithAbsolute()', () => {
     it('keeps a same-document fragment reference untouched', () => {

@@ -303,7 +303,7 @@ export function createStyleSheetModifier(): StyleSheetModifier {
                     const index = readyDeclarations.indexOf(oldDecs[0], initialIndex);
                     readyDeclarations.splice(index, oldDecs.length, ...readyVarDecs);
                     oldDecs = readyVarDecs;
-                    rebuildVarRule(varKey);
+                    rebuildVarRule();
                 });
                 varTypeChangeCleaners.add(() => onTypeChange.removeListeners());
             }
@@ -393,10 +393,29 @@ export function createStyleSheetModifier(): StyleSheetModifier {
             asyncDeclarations.delete(key);
         }
 
-        function rebuildVarRule(key: number) {
-            const {rule, target, index} = varDeclarations.get(key)!;
-            target.deleteRule(index);
-            setRule(target, index, rule);
+        // Variable type changes come in bursts (thousands on large sites).
+        // Re-inserting rules one by one into a large sheet is slow,
+        // so rebuild the whole sheet once after the burst instead.
+        const buildRenderId = renderId;
+        let isVarRebuildScheduled = false;
+
+        function rebuildVarRule() {
+            if (isVarRebuildScheduled) {
+                return;
+            }
+            isVarRebuildScheduled = true;
+            queueMicrotask(() => {
+                isVarRebuildScheduled = false;
+                if (isAsyncCancelled() || buildRenderId !== renderId) {
+                    return;
+                }
+                for (let i = sheet.cssRules.length - 1; i >= 0; i--) {
+                    sheet.deleteRule(i);
+                }
+                asyncDeclarations.clear();
+                varDeclarations.clear();
+                buildStyleSheet();
+            });
         }
 
         buildStyleSheet();

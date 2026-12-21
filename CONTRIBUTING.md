@@ -27,7 +27,7 @@ Add `<meta name="darkreader-lock">` within your HTML document in `<head>` like s
 
 ### Disabling Dark Reader dynamically
 
-Add the "lock" dynamically like so (assuming browser already parsed enough of the document to create a `head` attribute):
+Add the "lock" dynamically like so (assuming browser already parsed enough of the document to create a `head` element):
 ```js
 const lock = document.createElement('meta');
 lock.name = 'darkreader-lock';
@@ -169,7 +169,7 @@ IGNORE IMAGE ANALYSIS
 
 ### URL
 
-The fix starts with the domain name, like `example.com`. The `www` part should be ommited.
+The fix starts with the domain name, like `example.com`. The `www` part should be omitted.
 
 If the fix affects a particular subdomain, this exact subdomain should be specified like `sub.domain.com`.
 
@@ -184,8 +184,6 @@ example.mirror.com
 ```
 
 The use of `*` wildcard is discouraged; it can only be used as the last resort.
-
-For 
 
 | Rule | Description | Notes / Examples |
 |---|---|---|

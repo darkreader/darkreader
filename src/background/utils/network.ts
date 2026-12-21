@@ -234,8 +234,9 @@ export function createFileLoader(): FileLoader {
         const cache = caches[responseType];
         const load = loaders[responseType];
         const limiter = limiters[responseType];
-        if (cache.has(url)) {
-            const data = cache.get(url)!;
+        const key = `${origin ?? ''} ${url}`;
+        if (cache.has(key)) {
+            const data = cache.get(key)!;
             return {data};
         }
 
@@ -243,17 +244,17 @@ export function createFileLoader(): FileLoader {
             return {error: new Error(`Too many failed requests for ${origin}`)};
         }
 
-        if (limiter.loading(url)) {
-            return limiter.wait(url);
+        if (limiter.loading(key)) {
+            return limiter.wait(key);
         }
 
         try {
             const data = await load(url, mimeType, origin, forceCache);
-            cache.set(url, data);
-            limiter.loaded(url, data);
+            cache.set(key, data);
+            limiter.loaded(key, data);
             return {data};
         } catch (error: any) {
-            limiter.failed(url, error);
+            limiter.failed(key, error);
             if (origin) {
                 countRequestFailure(origin);
             }

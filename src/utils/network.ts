@@ -10,8 +10,8 @@ declare global {
 }
 
 async function getOKResponse(url: string, mimeType: string | undefined, origin: string | undefined, forceCache: boolean | undefined): Promise<Response> {
-    const cache: RequestCache = forceCache === false ? 'no-store' : 'force-cache';
     const sameOrigin = origin && url.startsWith(`${origin}/`);
+    const cache: RequestCache = forceCache === false || !sameOrigin ? 'no-store' : 'force-cache';
     const credentials = sameOrigin ? undefined : 'omit';
     const redirect = mimeType === 'text/css' ? (sameOrigin ? 'manual' : undefined) : 'error';
     // const targetAddressSpace = __TEST__ || sameOrigin ? undefined : 'public';

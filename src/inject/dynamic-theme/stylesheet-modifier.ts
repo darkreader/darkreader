@@ -219,7 +219,7 @@ export function createStyleSheetModifier(): StyleSheetModifier {
         }
 
         const asyncDeclarations = new Map<number, RuleInfo>();
-        const varDeclarations = new Map<number, RuleInfo>();
+        const varDeclarations = new Map<ReadyStyleRule, RuleInfo>();
         let asyncDeclarationCounter = 0;
         let varDeclarationCounter = 0;
 
@@ -252,6 +252,7 @@ export function createStyleSheetModifier(): StyleSheetModifier {
             const readyStyleRule: ReadyStyleRule = {selector, declarations: [], isGroup: false};
             const readyDeclarations = readyStyleRule.declarations;
             group.rules.push(readyStyleRule);
+            const rebuildRule = () => rebuildVarRule(readyStyleRule);
 
             function handleAsyncDeclaration(property: string, modified: Promise<string | null>, important: boolean, sourceValue: string) {
                 const asyncKey = ++asyncDeclarationCounter;
@@ -296,14 +297,14 @@ export function createStyleSheetModifier(): StyleSheetModifier {
                     if (isAsyncCancelled() || currentRenderId !== renderId) {
                         return;
                     }
-                    const readyVarDecs = newDecs.map((mod) => {
+                    const readyVarDecs = newDecs.filter((mod) => typeof mod.value === 'string').map((mod) => {
                         return {property: mod.property, value: mod.value as string, important, sourceValue, varKey};
                     });
                     // TODO: Don't search for index, store some way or use Linked List.
                     const index = readyDeclarations.indexOf(oldDecs[0], initialIndex);
                     readyDeclarations.splice(index, oldDecs.length, ...readyVarDecs);
                     oldDecs = readyVarDecs;
-                    rebuildVarRule();
+                    variablesStore.afterTypeChange(rebuildRule);
                 });
                 varTypeChangeCleaners.add(() => onTypeChange.removeListeners());
             }
@@ -374,12 +375,10 @@ export function createStyleSheetModifier(): StyleSheetModifier {
 
             iterateReadyRules(rootReadyGroup, sheet, (rule, target) => {
                 const index = target.cssRules.length;
-                rule.declarations.forEach(({asyncKey, varKey}) => {
+                varDeclarations.set(rule, {rule, target, index});
+                rule.declarations.forEach(({asyncKey}) => {
                     if (asyncKey != null) {
                         asyncDeclarations.set(asyncKey, {rule, target, index});
-                    }
-                    if (varKey != null) {
-                        varDeclarations.set(varKey, {rule, target, index});
                     }
                 });
                 setRule(target, index, rule);
@@ -393,29 +392,10 @@ export function createStyleSheetModifier(): StyleSheetModifier {
             asyncDeclarations.delete(key);
         }
 
-        // Variable type changes come in bursts (thousands on large sites).
-        // Re-inserting rules one by one into a large sheet is slow,
-        // so rebuild the whole sheet once after the burst instead.
-        const buildRenderId = renderId;
-        let isVarRebuildScheduled = false;
-
-        function rebuildVarRule() {
-            if (isVarRebuildScheduled) {
-                return;
-            }
-            isVarRebuildScheduled = true;
-            queueMicrotask(() => {
-                isVarRebuildScheduled = false;
-                if (isAsyncCancelled() || buildRenderId !== renderId) {
-                    return;
-                }
-                for (let i = sheet.cssRules.length - 1; i >= 0; i--) {
-                    sheet.deleteRule(i);
-                }
-                asyncDeclarations.clear();
-                varDeclarations.clear();
-                buildStyleSheet();
-            });
+        function rebuildVarRule(key: ReadyStyleRule) {
+            const {rule, target, index} = varDeclarations.get(key)!;
+            target.deleteRule(index);
+            setRule(target, index, rule);
         }
 
         buildStyleSheet();

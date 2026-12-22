@@ -3,8 +3,8 @@ import {DEFAULT_THEME} from '../../../src/defaults';
 import {createOrUpdateDynamicTheme, removeDynamicTheme} from '../../../src/inject/dynamic-theme';
 import {injectProxy} from '../../../src/inject/dynamic-theme/stylesheet-proxy';
 import {isFirefox} from '../../../src/utils/platform';
-import {stubChromeRuntimeGetURL} from '../support/background-stub';
-import {getJSEchoURL} from '../support/echo-client';
+import {resetChromeRuntimeMessageStub, stubBackgroundFetchResponse, stubChromeRuntimeGetURL, stubChromeRuntimeMessage} from '../support/background-stub';
+import {getEchoURL, getJSEchoURL} from '../support/echo-client';
 import {multiline, timeout, waitForEvent} from '../support/test-utils';
 
 const theme = {
@@ -1096,6 +1096,51 @@ describe('CSS VARIABLES OVERRIDE', () => {
         container.append(anotherStyle);
         await timeout(50);
         expect(getComputedStyle(container.querySelector('h1')!).backgroundColor).toBe('rgb(0, 102, 0)');
+    });
+
+    it('should rebuild a rule once when types of its variables are resolved together', async () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    h2 { color: green; }',
+            '    :root { --bg: white; --text: black; --border: red; }',
+            '</style>',
+            '<h1>Several variables in <strong>one rule</strong>!</h1>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+
+        const insertRule = spyOn(CSSStyleSheet.prototype, 'insertRule').and.callThrough();
+        const style = document.createElement('style');
+        style.textContent = 'h1 { background: var(--bg); color: var(--text); border: 1px solid var(--border); }';
+        container.append(style);
+        await timeout(50);
+
+        const rebuiltRules = insertRule.calls.allArgs().filter(([rule]) => !rule.startsWith('h1'));
+        expect(rebuiltRules).toHaveSize(1);
+        const h1 = getComputedStyle(container.querySelector('h1')!);
+        expect(h1.backgroundColor).toBe('rgb(0, 0, 0)');
+        expect(h1.color).toBe('rgb(255, 255, 255)');
+        expect(h1.borderTopColor).toBe('rgb(179, 0, 0)');
+    });
+
+    it('should keep a cross-origin image variable when its filter is resolved', async () => {
+        const icon = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="8" height="8" /></svg>';
+        const url = getEchoURL(icon, 'image/svg+xml');
+        stubChromeRuntimeMessage();
+        stubBackgroundFetchResponse(url, `data:image/svg+xml;base64,${btoa(icon)}`);
+        container.innerHTML = multiline(
+            '<style>',
+            `    :root { --icon: url("${url}"); }`,
+            '    i { background-image: var(--icon); }',
+            '</style>',
+            '<i>Icon</i>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        await timeout(250);
+        resetChromeRuntimeMessageStub();
+
+        const i = getComputedStyle(container.querySelector('i')!);
+        expect(i.backgroundImage).toBe(`url("${url}")`);
+        expect(i.filter).toContain('invert(1)');
     });
 
     it('should not affect other declarations when variable type resolved', async () => {

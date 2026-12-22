@@ -1,3 +1,8 @@
+# 4.9.138 (December 20, 2026)
+- Fixed storing large settings records.
+- Fixed detecting dark theme for elements with transparent backgrounds.
+- Optimized CSS caching.
+
 # 4.9.137 (December 8, 2026)
 - Firefox: Fixed processing adopted style sheets (Reddit issue).
 

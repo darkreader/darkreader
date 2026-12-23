@@ -219,7 +219,7 @@ export function createStyleSheetModifier(): StyleSheetModifier {
         }
 
         const asyncDeclarations = new Map<number, RuleInfo>();
-        const varDeclarations = new Map<number, RuleInfo>();
+        const varDeclarations = new Map<ReadyStyleRule, RuleInfo>();
         let asyncDeclarationCounter = 0;
         let varDeclarationCounter = 0;
 
@@ -252,6 +252,7 @@ export function createStyleSheetModifier(): StyleSheetModifier {
             const readyStyleRule: ReadyStyleRule = {selector, declarations: [], isGroup: false};
             const readyDeclarations = readyStyleRule.declarations;
             group.rules.push(readyStyleRule);
+            const rebuildRule = () => rebuildVarRule(readyStyleRule);
 
             function handleAsyncDeclaration(property: string, modified: Promise<string | null>, important: boolean, sourceValue: string) {
                 const asyncKey = ++asyncDeclarationCounter;
@@ -278,7 +279,7 @@ export function createStyleSheetModifier(): StyleSheetModifier {
                 const currentRenderId = renderId;
                 const initialIndex = readyDeclarations.length;
                 let oldDecs: ReadyDeclaration[] = [];
-                if (varDecs.length === 0) {
+                if (varDecs.every((mod) => mod.value instanceof Promise)) {
                     const tempDec = {property: `--darkreader-placeholder-${varKey}`, value: 'none', important: false, sourceValue, varKey};
                     readyDeclarations.push(tempDec);
                     oldDecs = [tempDec];
@@ -297,13 +298,13 @@ export function createStyleSheetModifier(): StyleSheetModifier {
                         return;
                     }
                     const readyVarDecs = newDecs.map((mod) => {
-                        return {property: mod.property, value: mod.value as string, important, sourceValue, varKey};
+                        return {property: mod.property, value: mod.value instanceof Promise ? null : mod.value, important, sourceValue, varKey};
                     });
                     // TODO: Don't search for index, store some way or use Linked List.
                     const index = readyDeclarations.indexOf(oldDecs[0], initialIndex);
                     readyDeclarations.splice(index, oldDecs.length, ...readyVarDecs);
                     oldDecs = readyVarDecs;
-                    rebuildVarRule(varKey);
+                    variablesStore.afterTypeChange(rebuildRule);
                 });
                 varTypeChangeCleaners.add(() => onTypeChange.removeListeners());
             }
@@ -379,7 +380,7 @@ export function createStyleSheetModifier(): StyleSheetModifier {
                         asyncDeclarations.set(asyncKey, {rule, target, index});
                     }
                     if (varKey != null) {
-                        varDeclarations.set(varKey, {rule, target, index});
+                        varDeclarations.set(rule, {rule, target, index});
                     }
                 });
                 setRule(target, index, rule);
@@ -393,7 +394,7 @@ export function createStyleSheetModifier(): StyleSheetModifier {
             asyncDeclarations.delete(key);
         }
 
-        function rebuildVarRule(key: number) {
+        function rebuildVarRule(key: ReadyStyleRule) {
             const {rule, target, index} = varDeclarations.get(key)!;
             target.deleteRule(index);
             setRule(target, index, rule);

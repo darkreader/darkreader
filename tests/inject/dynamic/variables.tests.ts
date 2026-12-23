@@ -1114,7 +1114,7 @@ describe('CSS VARIABLES OVERRIDE', () => {
         container.append(style);
         await timeout(50);
 
-        const rebuiltRules = insertRule.calls.allArgs().filter(([rule]) => !rule.startsWith('h1'));
+        const rebuiltRules = insertRule.calls.allArgs().filter(([rule]) => rule.startsWith(':root'));
         expect(rebuiltRules).toHaveSize(1);
         const h1 = getComputedStyle(container.querySelector('h1')!);
         expect(h1.backgroundColor).toBe('rgb(0, 0, 0)');
@@ -1141,6 +1141,31 @@ describe('CSS VARIABLES OVERRIDE', () => {
         const i = getComputedStyle(container.querySelector('i')!);
         expect(i.backgroundImage).toBe(`url("${url}")`);
         expect(i.filter).toContain('invert(1)');
+    });
+
+    it('should keep variables of a rule when one of them is resolved as an image', async () => {
+        const image = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
+        container.innerHTML = multiline(
+            '<style>',
+            '    i { --icon: none; }',
+            `    :root { --icon: url("${image}"); --bg: green; --text: red; }`,
+            '</style>',
+            '<h1>Image and <strong>color variables</strong> in one rule!</h1>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+
+        const addStyle = async (css: string) => {
+            const style = document.createElement('style');
+            style.textContent = css;
+            container.append(style);
+            await timeout(50);
+        };
+        await addStyle(`h1 { --image: var(--icon, url("${image}")); background-image: var(--image); }`);
+        await addStyle('h1 { background-color: var(--bg); color: var(--text); }');
+
+        const h1 = getComputedStyle(container.querySelector('h1')!);
+        expect(h1.backgroundColor).toBe('rgb(0, 102, 0)');
+        expect(h1.color).toBe('rgb(255, 26, 26)');
     });
 
     it('should not affect other declarations when variable type resolved', async () => {

@@ -279,7 +279,7 @@ export function createStyleSheetModifier(): StyleSheetModifier {
                 const currentRenderId = renderId;
                 const initialIndex = readyDeclarations.length;
                 let oldDecs: ReadyDeclaration[] = [];
-                if (varDecs.length === 0) {
+                if (varDecs.every((mod) => mod.value instanceof Promise)) {
                     const tempDec = {property: `--darkreader-placeholder-${varKey}`, value: 'none', important: false, sourceValue, varKey};
                     readyDeclarations.push(tempDec);
                     oldDecs = [tempDec];
@@ -297,8 +297,8 @@ export function createStyleSheetModifier(): StyleSheetModifier {
                     if (isAsyncCancelled() || currentRenderId !== renderId) {
                         return;
                     }
-                    const readyVarDecs = newDecs.filter((mod) => typeof mod.value === 'string').map((mod) => {
-                        return {property: mod.property, value: mod.value as string, important, sourceValue, varKey};
+                    const readyVarDecs = newDecs.map((mod) => {
+                        return {property: mod.property, value: mod.value instanceof Promise ? null : mod.value, important, sourceValue, varKey};
                     });
                     // TODO: Don't search for index, store some way or use Linked List.
                     const index = readyDeclarations.indexOf(oldDecs[0], initialIndex);
@@ -375,10 +375,12 @@ export function createStyleSheetModifier(): StyleSheetModifier {
 
             iterateReadyRules(rootReadyGroup, sheet, (rule, target) => {
                 const index = target.cssRules.length;
-                varDeclarations.set(rule, {rule, target, index});
-                rule.declarations.forEach(({asyncKey}) => {
+                rule.declarations.forEach(({asyncKey, varKey}) => {
                     if (asyncKey != null) {
                         asyncDeclarations.set(asyncKey, {rule, target, index});
+                    }
+                    if (varKey != null) {
+                        varDeclarations.set(rule, {rule, target, index});
                     }
                 });
                 setRule(target, index, rule);

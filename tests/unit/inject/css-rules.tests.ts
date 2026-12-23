@@ -7,8 +7,14 @@ import {replaceCSSRelativeURLsWithAbsolute} from '../../../src/inject/dynamic-th
 let anchor: {href: string};
 let originalDocument: unknown;
 
-beforeEach(() => {
+// Capture the real document once, before any stub is installed: capturing in
+// beforeEach would store the previous test's stub on the second run and leave
+// the stub behind after afterAll.
+beforeAll(() => {
     originalDocument = (globalThis as any).document;
+});
+
+beforeEach(() => {
     anchor = {href: ''};
     (globalThis as any).document = {
         createElement: () => ({

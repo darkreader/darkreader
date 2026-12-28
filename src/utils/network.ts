@@ -13,7 +13,7 @@ async function getOKResponse(url: string, mimeType: string | undefined, origin: 
     const sameOrigin = origin && url.startsWith(`${origin}/`);
     const cache: RequestCache = forceCache === false || !sameOrigin ? 'no-store' : 'force-cache';
     const credentials = sameOrigin ? undefined : 'omit';
-    const redirect = mimeType === 'text/css' ? (sameOrigin ? 'manual' : undefined) : 'error';
+    const redirect = mimeType === 'text/css' ? 'manual' : 'error';
     // const targetAddressSpace = __TEST__ || sameOrigin ? undefined : 'public';
     let response = await fetch(
         url,
@@ -33,6 +33,7 @@ async function getOKResponse(url: string, mimeType: string | undefined, origin: 
                 cache,
                 credentials: 'omit',
                 referrer: origin,
+                targetAddressSpace: 'public',
             },
         );
     }
@@ -162,7 +163,10 @@ export function shouldIgnoreCors(url: URL) {
         return false;
     }
     const {host, port, protocol} = url;
-    const hostname = url.hostname.endsWith('.') ? url.hostname.slice(0, -1) : url.hostname;
+    let hostname = url.hostname.replace(/\.+/g, '.');
+    if (hostname.endsWith('.')) {
+        hostname = hostname.slice(0, -1);
+    }
     if (!corsHosts.has(host)) {
         corsHosts.add(host);
     }
@@ -173,6 +177,7 @@ export function shouldIgnoreCors(url: URL) {
         corsHosts.size >= MAX_CORS_HOSTS ||
         protocol !== 'https:' ||
         port !== '' ||
+        !hostname.includes('.') ||
         localAliases.includes(hostname) ||
         localSubDomains.some((sub) => hostname.endsWith(sub)) ||
         isIPHost(hostname)

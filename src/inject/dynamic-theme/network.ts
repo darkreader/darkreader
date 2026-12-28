@@ -4,6 +4,7 @@ import {countRequestFailure, hasTooManyFailures, loadAsDataURL, loadAsText, shou
 import {generateUID} from '../../utils/uid';
 
 declare const __FIREFOX_MV2__: boolean;
+declare const __TEST__: boolean;
 
 interface FetchRequest {
     url: string;
@@ -15,12 +16,31 @@ interface FetchRequest {
 const resolvers = new Map<string, (data: string) => void>();
 const rejectors = new Map<string, (reason?: any) => void>();
 
+const loadableOrigins = new Set<string>();
+
+export function isLoadable(url: URL): boolean {
+    if (__TEST__) {
+        return true;
+    }
+    return loadableOrigins.has(url.origin);
+}
+
+export function markAsLoadable(url: string): void {
+    try {
+        loadableOrigins.add(new URL(url, location.href).origin);
+    } catch (err) {
+    }
+}
+
 export async function bgFetch(request: FetchRequest): Promise<string> {
     if ((window as any).DarkReader?.Plugins?.fetch) {
         return (window as any).DarkReader.Plugins.fetch(request);
     }
     const parsedURL = new URL(request.url);
-    if (parsedURL.origin !== request.origin && shouldIgnoreCors(parsedURL)) {
+    if (
+        parsedURL.origin !== request.origin &&
+        (shouldIgnoreCors(parsedURL) || !isLoadable(parsedURL))
+    ) {
         throw new Error('Cross-origin limit reached');
     }
     if (__FIREFOX_MV2__) {

@@ -8,7 +8,7 @@ import {getHashCode} from '../../utils/text';
 import {addReadyStateCompleteListener, isReadyStateComplete} from '../utils/dom';
 import {logWarn} from '../utils/log';
 
-import {bgFetch} from './network';
+import {bgFetch, isLoadable, markAsLoadable} from './network';
 
 export interface ImageDetails {
     src: string;
@@ -95,11 +95,23 @@ export async function getImageDetails(url: string): Promise<ImageDetails> {
     });
 }
 
+function canLoadImage(url: string): Promise<boolean> {
+    return new Promise<boolean>((resolve) => {
+        const image = new Image();
+        image.onload = () => resolve(true);
+        image.onerror = () => resolve(false);
+        image.src = url;
+    });
+}
+
 async function getDataURL(url: string): Promise<string> {
     const parsedURL = new URL(url);
     if (parsedURL.origin === location.origin) {
         const forceCache = !chrome?.extension?.inIncognitoContext;
         return await loadAsDataURL(url, undefined, undefined, forceCache);
+    }
+    if (!isLoadable(parsedURL) && await canLoadImage(url)) {
+        markAsLoadable(url);
     }
     return await bgFetch({url, responseType: 'data-url', origin: location.origin});
 }

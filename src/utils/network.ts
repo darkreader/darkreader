@@ -162,7 +162,10 @@ export function shouldIgnoreCors(url: URL) {
         return false;
     }
     const {host, port, protocol} = url;
-    const hostname = url.hostname.endsWith('.') ? url.hostname.slice(0, -1) : url.hostname;
+    let hostname = url.hostname.replace(/\.+/g, '.');
+    if (hostname.endsWith('.')) {
+        hostname = hostname.slice(0, -1);
+    }
     if (!corsHosts.has(host)) {
         corsHosts.add(host);
     }
@@ -173,6 +176,7 @@ export function shouldIgnoreCors(url: URL) {
         corsHosts.size >= MAX_CORS_HOSTS ||
         protocol !== 'https:' ||
         port !== '' ||
+        !hostname.includes('.') ||
         localAliases.includes(hostname) ||
         localSubDomains.some((sub) => hostname.endsWith(sub)) ||
         isIPHost(hostname)

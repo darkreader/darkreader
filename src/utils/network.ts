@@ -13,7 +13,7 @@ async function getOKResponse(url: string, mimeType: string | undefined, origin: 
     const sameOrigin = origin && url.startsWith(`${origin}/`);
     const cache: RequestCache = forceCache === false || !sameOrigin ? 'no-store' : 'force-cache';
     const credentials = sameOrigin ? undefined : 'omit';
-    const redirect = mimeType === 'text/css' ? (sameOrigin ? 'manual' : undefined) : 'error';
+    const redirect = mimeType === 'text/css' ? 'manual' : 'error';
     // const targetAddressSpace = __TEST__ || sameOrigin ? undefined : 'public';
     let response = await fetch(
         url,
@@ -33,6 +33,7 @@ async function getOKResponse(url: string, mimeType: string | undefined, origin: 
                 cache,
                 credentials: 'omit',
                 referrer: origin,
+                targetAddressSpace: 'public',
             },
         );
     }

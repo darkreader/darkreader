@@ -9,9 +9,9 @@ import {readCSSFetchCache, writeCSSFetchCache} from '../cache';
 import {watchForNodePosition, removeNode, iterateShadowHosts, addReadyStateCompleteListener} from '../utils/dom';
 import {logInfo, logWarn} from '../utils/log';
 
-import {replaceCSSRelativeURLsWithAbsolute, replaceCSSFontFace, getCSSURLValue, cssImportRegex, getCSSBaseBath, ignoredMedia} from './css-rules';
+import {replaceCSSRelativeURLsWithAbsolute, replaceCSSFontFace, getCSSURLValue, cssImportRegex, getCSSBaseBath, ignoredMedia, isImportRule} from './css-rules';
 import {getStyleInjectionMode, injectStyleAway} from './injection';
-import {bgFetch} from './network';
+import {bgFetch, markAsLoadable} from './network';
 import {createStyleSheetModifier} from './stylesheet-modifier';
 import {createSheetWatcher} from './watch/sheet-changes';
 
@@ -302,6 +302,9 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
                 }
             }
 
+            if (element.sheet) {
+                markAsLoadable(element.href);
+            }
             try {
                 cssText = await loadText(element.href);
             } catch (err) {
@@ -319,6 +322,7 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
             return null;
         }
 
+        checkLoadedImports();
         await createOrUpdateCORSCopy(cssText, cssBasePath);
         if (corsCopies.has(element)) {
             return corsCopies.get(element)!.cssRules;
@@ -488,6 +492,23 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
             return null;
         }
         return cssRules;
+    }
+
+    function checkLoadedImports() {
+        if (!element.sheet) {
+            return;
+        }
+        let rules: CSSRuleList;
+        try {
+            rules = element.sheet.cssRules;
+        } catch (err) {
+            return;
+        }
+        forEach(rules, (rule) => {
+            if (isImportRule(rule) && rule.styleSheet) {
+                markAsLoadable(rule.href);
+            }
+        });
     }
 
     const sheetChangeWatcher = createSheetWatcher(element, safeGetSheetRules, update, isAsyncCancelled);

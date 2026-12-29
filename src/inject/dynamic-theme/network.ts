@@ -43,17 +43,17 @@ export async function bgFetch(request: FetchRequest): Promise<string> {
     }
     const originLoadable = isLoadable(parsedURL);
     if (__FIREFOX_MV2__) {
-        if (hasTooManyFailures(request.origin)) {
+        const forceCache = !chrome?.extension?.inIncognitoContext;
+        if (hasTooManyFailures(request.origin, forceCache)) {
             throw new Error(`Too many failed requests for ${request.origin}`);
         }
-        const forceCache = !chrome?.extension?.inIncognitoContext;
         try {
             if (request.responseType === 'data-url') {
                 return await loadAsDataURL(request.url, request.mimeType, request.origin, forceCache, originLoadable);
             }
             return await loadAsText(request.url, request.mimeType, request.origin, forceCache, originLoadable);
         } catch (err) {
-            countRequestFailure(request.origin);
+            countRequestFailure(request.origin, forceCache);
             throw err;
         }
     }

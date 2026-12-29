@@ -90,24 +90,30 @@ const FAILURE_TTL = getDuration({minutes: 10});
 const failureCounters = new Map<string, number>();
 const failureExpires = new Map<string, number>();
 
-export function hasTooManyFailures(origin: string): boolean {
-    const failures = failureCounters.get(origin);
+function getFailureKey(origin: string, forceCache: boolean) {
+    return `${forceCache ? 'c' : 'n'} ${origin}`;
+}
+
+export function hasTooManyFailures(origin: string, forceCache: boolean): boolean {
+    const key = getFailureKey(origin, forceCache);
+    const failures = failureCounters.get(key);
     if (failures == null) {
         return false;
     }
-    if (Date.now() > (failureExpires.get(origin) ?? 0)) {
-        failureCounters.delete(origin);
-        failureExpires.delete(origin);
+    if (Date.now() > (failureExpires.get(key) ?? 0)) {
+        failureCounters.delete(key);
+        failureExpires.delete(key);
         return false;
     }
     return failures >= FAILURE_THRESHOLD;
 }
 
-export function countRequestFailure(origin: string): void {
+export function countRequestFailure(origin: string, forceCache: boolean): void {
+    const key = getFailureKey(origin, forceCache);
     const now = Date.now();
-    const expires = failureExpires.get(origin) ?? 0;
-    failureCounters.set(origin, now > expires ? 1 : (failureCounters.get(origin) ?? 0) + 1);
-    failureExpires.set(origin, now + FAILURE_TTL);
+    const expires = failureExpires.get(key) ?? 0;
+    failureCounters.set(key, now > expires ? 1 : (failureCounters.get(key) ?? 0) + 1);
+    failureExpires.set(key, now + FAILURE_TTL);
 }
 
 const MAX_CORS_HOSTS = 16;

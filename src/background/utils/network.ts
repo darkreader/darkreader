@@ -236,13 +236,14 @@ export function createFileLoader(): FileLoader {
         const cache = caches[responseType];
         const load = loaders[responseType];
         const limiter = limiters[responseType];
-        const key = `${origin ?? ''} ${url}`;
+        const cached = forceCache !== false;
+        const key = `${cached ? 'c' : 'n'} ${origin ?? ''} ${url}`;
         if (cache.has(key)) {
             const data = cache.get(key)!;
             return {data};
         }
 
-        if (origin && hasTooManyFailures(origin)) {
+        if (origin && hasTooManyFailures(origin, cached)) {
             return {error: new Error(`Too many failed requests for ${origin}`)};
         }
 
@@ -258,7 +259,7 @@ export function createFileLoader(): FileLoader {
         } catch (error: any) {
             limiter.failed(key, error);
             if (origin) {
-                countRequestFailure(origin);
+                countRequestFailure(origin, cached);
             }
             return {error};
         }

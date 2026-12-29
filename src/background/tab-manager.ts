@@ -251,12 +251,13 @@ export default class TabManager {
                             return false;
                         }
                     }
-                    const {url, responseType, mimeType, origin} = message.data;
+                    const {url, responseType, mimeType, origin, originLoadable} = message.data;
                     const forceCache = sender.tab ? !sender.tab.incognito : false;
+                    const params = {url, responseType, mimeType, origin, forceCache, originLoadable};
                     if (!TabManager.fileLoader) {
                         TabManager.fileLoader = createFileLoader();
                     }
-                    TabManager.fileLoader.get({url, responseType, mimeType, origin, forceCache}).then((response) => {
+                    TabManager.fileLoader.get(params).then((response) => {
                         if (response.error) {
                             const err = response.error;
                             sendResponse({error: err?.message ?? err});

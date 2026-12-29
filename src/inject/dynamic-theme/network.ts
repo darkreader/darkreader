@@ -11,6 +11,7 @@ interface FetchRequest {
     responseType: 'data-url' | 'text';
     mimeType?: string;
     origin: string;
+    originLoadable?: boolean;
 }
 
 const resolvers = new Map<string, (data: string) => void>();
@@ -37,12 +38,10 @@ export async function bgFetch(request: FetchRequest): Promise<string> {
         return (window as any).DarkReader.Plugins.fetch(request);
     }
     const parsedURL = new URL(request.url);
-    if (
-        parsedURL.origin !== request.origin &&
-        (shouldIgnoreCors(parsedURL) || !isLoadable(parsedURL))
-    ) {
+    if (shouldIgnoreCors(parsedURL)) {
         throw new Error('Cross-origin limit reached');
     }
+    const originLoadable = isLoadable(parsedURL);
     if (__FIREFOX_MV2__) {
         if (hasTooManyFailures(request.origin)) {
             throw new Error(`Too many failed requests for ${request.origin}`);
@@ -50,9 +49,9 @@ export async function bgFetch(request: FetchRequest): Promise<string> {
         const forceCache = !chrome?.extension?.inIncognitoContext;
         try {
             if (request.responseType === 'data-url') {
-                return await loadAsDataURL(request.url, request.mimeType, request.origin, forceCache);
+                return await loadAsDataURL(request.url, request.mimeType, request.origin, forceCache, originLoadable);
             }
-            return await loadAsText(request.url, request.mimeType, request.origin, forceCache);
+            return await loadAsText(request.url, request.mimeType, request.origin, forceCache, originLoadable);
         } catch (err) {
             countRequestFailure(request.origin);
             throw err;
@@ -62,7 +61,8 @@ export async function bgFetch(request: FetchRequest): Promise<string> {
         const id = generateUID();
         resolvers.set(id, resolve);
         rejectors.set(id, reject);
-        chrome.runtime.sendMessage<MessageCStoBG>({type: MessageTypeCStoBG.FETCH, data: request, id});
+        const data = {...request, originLoadable};
+        chrome.runtime.sendMessage<MessageCStoBG>({type: MessageTypeCStoBG.FETCH, data, id});
     });
 }
 

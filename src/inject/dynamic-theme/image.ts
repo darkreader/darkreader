@@ -3,12 +3,12 @@ import {getSVGFilterMatrixValue} from '../../generators/svg-filter';
 import AsyncQueue from '../../utils/async-queue';
 import {getSRGBLightness} from '../../utils/color';
 import type {RGBA} from '../../utils/color';
-import {loadAsBlob, loadAsDataURL, shouldIgnoreCors} from '../../utils/network';
+import {loadAsBlob, loadAsDataURL} from '../../utils/network';
 import {getHashCode} from '../../utils/text';
 import {addReadyStateCompleteListener, isReadyStateComplete} from '../utils/dom';
 import {logWarn} from '../utils/log';
 
-import {bgFetch, isLoadable, markAsLoadable} from './network';
+import {bgFetch} from './network';
 
 export interface ImageDetails {
     src: string;
@@ -95,26 +95,11 @@ export async function getImageDetails(url: string): Promise<ImageDetails> {
     });
 }
 
-function canLoadImage(url: string): Promise<boolean> {
-    return new Promise<boolean>((resolve) => {
-        const image = new Image();
-        image.onload = () => resolve(true);
-        image.onerror = () => resolve(false);
-        image.src = url;
-    });
-}
-
 async function getDataURL(url: string): Promise<string> {
     const parsedURL = new URL(url);
     if (parsedURL.origin === location.origin) {
         const forceCache = !chrome?.extension?.inIncognitoContext;
         return await loadAsDataURL(url, undefined, undefined, forceCache);
-    }
-    if (shouldIgnoreCors(parsedURL)) {
-        throw new Error('Cross-origin limit reached');
-    }
-    if (!isLoadable(parsedURL) && await canLoadImage(url)) {
-        markAsLoadable(url);
     }
     return await bgFetch({url, responseType: 'data-url', origin: location.origin});
 }

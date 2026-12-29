@@ -9,7 +9,7 @@ import {readCSSFetchCache, writeCSSFetchCache} from '../cache';
 import {watchForNodePosition, removeNode, iterateShadowHosts, addReadyStateCompleteListener} from '../utils/dom';
 import {logInfo, logWarn} from '../utils/log';
 
-import {replaceCSSRelativeURLsWithAbsolute, replaceCSSFontFace, getCSSURLValue, cssImportRegex, getCSSBaseBath, ignoredMedia, isImportRule} from './css-rules';
+import {replaceCSSRelativeURLsWithAbsolute, replaceCSSFontFace, getCSSURLValue, cssImportRegex, cssURLRegex, getCSSBaseBath, ignoredMedia, isImportRule} from './css-rules';
 import {getStyleInjectionMode, injectStyleAway} from './injection';
 import {bgFetch, markAsLoadable} from './network';
 import {createStyleSheetModifier} from './stylesheet-modifier';
@@ -607,9 +607,15 @@ async function linkLoading(link: HTMLLinkElement, loadingId: number) {
 }
 
 function getCSSImportURL(importDeclaration: string) {
-    // substring(7) is used to remove `@import` from the string.
-    // And then use .trim() to remove the possible whitespaces.
-    return getCSSURLValue(importDeclaration.substring(7).trim().replace(/;$/, '').replace(/screen$/, ''));
+    const urlMatch = importDeclaration.match(cssURLRegex);
+    if (urlMatch) {
+        return getCSSURLValue(urlMatch[0]);
+    }
+    const stringMatch = importDeclaration.match(/@import\s*('(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*")/i);
+    if (stringMatch) {
+        return getCSSURLValue(stringMatch[1]);
+    }
+    return '';
 }
 
 async function loadText(url: string) {
@@ -673,7 +679,9 @@ async function replaceCSSImports(
         } else {
             const importURL = getCSSImportURL(match.text);
             const absoluteURL = getAbsoluteURL(basePath, importURL);
-            if (cache.has(absoluteURL)) {
+            if (!importURL) {
+                importedCSS = '';
+            } else if (cache.has(absoluteURL)) {
                 importedCSS = cache.get(absoluteURL)!;
             } else {
                 try {

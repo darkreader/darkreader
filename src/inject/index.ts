@@ -232,6 +232,11 @@ chrome.runtime.onMessage.addListener(onMessage);
 sendConnectionOrResumeMessage(MessageTypeCStoBG.DOCUMENT_CONNECT);
 scheduleConnectionRetry();
 
+if ('prerendering' in document && document.prerendering) {
+    // Register the document again with its permanent frame ID and recheck its theme.
+    document.addEventListener('prerenderingchange', () => sendConnectionOrResumeMessage(MessageTypeCStoBG.DOCUMENT_CONNECT), {once: true});
+}
+
 function onPageHide(e: PageTransitionEvent) {
     if (e.persisted === false) {
         sendMessage({type: MessageTypeCStoBG.DOCUMENT_FORGET, scriptId});

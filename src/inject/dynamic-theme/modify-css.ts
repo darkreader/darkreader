@@ -10,7 +10,7 @@ import {getAbsoluteURL} from '../../utils/url';
 import {readImageDetailsCache, writeImageDetailsCache} from '../cache';
 import {logWarn, logInfo} from '../utils/log';
 
-import {cssURLRegex, getCSSURLValue, getCSSBaseBath, getRuleMediaText} from './css-rules';
+import {cssURLRegex, getCSSURLValue, getCSSBaseBath, getRuleMediaText, escapeCSSURLValue} from './css-rules';
 import type {ImageDetails} from './image';
 import {getImageDetails, getFilteredImageURL, getSolidColorImageURL, cleanImageProcessingCache, requestBlobURLCheck, isBlobURLCheckResultReady, tryConvertDataURLToBlobURL} from './image';
 import {modifyBackgroundColor, modifyBorderColor, modifyForegroundColor, modifyGradientColor, modifyShadowColor, clearColorModificationCache} from './modify-colors';
@@ -577,7 +577,7 @@ export function getBgImageModifier(
                         return `url("${blobURL}")`;
                     }
                 }
-                return `url("${url}")`;;
+                return `url("${escapeCSSURLValue(url)}")`;;
             };
         };
 

@@ -149,7 +149,7 @@ function handleEmptyShorthand(shorthand: string, style: CSSStyleDeclaration, ite
     }
 }
 
-export const cssURLRegex = /url\((('.*?')|(".*?")|([^\)]*?))\)/g;
+export const cssURLRegex = /url\((?:'(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*"|(?:\\[\s\S]|[^)\\])*?)\)/g;
 export const cssImportRegex = /@import\s*(url\()?(('.+?')|(".+?")|([^\)]*?))\)? ?(screen)?;?/gi;
 
 // First try to extract the CSS URL value. Then do some post fixes, like unescaping
@@ -165,13 +165,16 @@ export function getCSSBaseBath(url: string): string {
     return `${cssURL.origin}${cssURL.pathname.replace(/\?.*$/, '').replace(/(\/)([^\/]+)$/i, '$1')}`;
 }
 
+export function escapeCSSURLValue(url: string): string {
+    return url.replace(/[\\"']/g, '\\$&').replace(/[\n\r]+/g, '');
+}
+
 export function replaceCSSRelativeURLsWithAbsolute($css: string, cssBasePath: string): string {
     return $css.replace(cssURLRegex, (match) => {
         try {
             const url = getCSSURLValue(match);
             const absoluteURL = getAbsoluteURL(cssBasePath, url);
-            const escapedURL = absoluteURL.replaceAll('\'', '\\\'');
-            return `url('${escapedURL}')`;
+            return `url('${escapeCSSURLValue(absoluteURL)}')`;
         } catch (err) {
             logWarn('Not able to replace relative URL with Absolute URL, skipping');
             return match;

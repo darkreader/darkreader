@@ -184,30 +184,37 @@ function isIPHost(hostname: string): boolean {
     return /^(0x[0-9a-f]+|\d+)$/i.test(last);
 }
 
-export function shouldIgnoreCors(url: URL) {
+export function isRestrictedURL(url: URL): boolean {
     if (__TEST__) {
         return false;
     }
-    const {host, port, protocol} = url;
+    const {port, protocol} = url;
     let hostname = url.hostname.replace(/\.+/g, '.');
     if (hostname.endsWith('.')) {
         hostname = hostname.slice(0, -1);
     }
-    if (!corsHosts.has(host)) {
-        corsHosts.add(host);
-    }
-    if (checkedOrigins.has(url.origin)) {
-        return false;
-    }
-    if (
-        corsHosts.size >= MAX_CORS_HOSTS ||
+    return (
         protocol !== 'https:' ||
         port !== '' ||
         !hostname.includes('.') ||
         localAliases.includes(hostname) ||
         localSubDomains.some((sub) => hostname.endsWith(sub)) ||
         isIPHost(hostname)
-    ) {
+    );
+}
+
+export function shouldIgnoreCors(url: URL): boolean {
+    if (__TEST__) {
+        return false;
+    }
+    const {host} = url;
+    if (!corsHosts.has(host)) {
+        corsHosts.add(host);
+    }
+    if (checkedOrigins.has(url.origin)) {
+        return false;
+    }
+    if (corsHosts.size >= MAX_CORS_HOSTS || isRestrictedURL(url)) {
         return true;
     }
     checkedOrigins.add(url.origin);

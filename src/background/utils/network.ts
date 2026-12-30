@@ -1,4 +1,4 @@
-import {countRequestFailure, hasTooManyFailures, loadAsDataURL, loadAsText} from '../../utils/network';
+import {countRequestFailure, hasTooManyFailures, isRestrictedURL, loadAsDataURL, loadAsText} from '../../utils/network';
 import {isXMLHttpRequestSupported, isFetchSupported} from '../../utils/platform';
 import {getStringSize} from '../../utils/text';
 import {getDuration} from '../../utils/time';
@@ -211,10 +211,23 @@ function createLimiter() {
 export interface FetchRequestParameters {
     url: string;
     responseType: 'data-url' | 'text';
-    mimeType?: string;
     origin?: string;
     forceCache?: boolean;
     originLoadable?: boolean;
+}
+
+const imageDataURLRegex = /^data:(image\/|(application|binary)\/octet-stream)/i;
+
+async function loadImage(url: string, forceCache?: boolean, originLoadable?: boolean): Promise<string> {
+    const dataURL = await loadAsDataURL(url, undefined, undefined, forceCache, originLoadable);
+    if (!imageDataURLRegex.test(dataURL)) {
+        throw new Error(`Mime type mismatch when loading ${url}`);
+    }
+    return dataURL;
+}
+
+async function loadCSS(url: string, forceCache?: boolean, originLoadable?: boolean): Promise<string> {
+    return await loadAsText(url, 'text/css', undefined, forceCache, originLoadable);
 }
 
 export function createFileLoader(): FileLoader {
@@ -224,8 +237,8 @@ export function createFileLoader(): FileLoader {
     };
 
     const loaders = {
-        'data-url': loadAsDataURL,
-        'text': loadAsText,
+        'data-url': loadImage,
+        'text': loadCSS,
     };
 
     const limiters = {
@@ -234,7 +247,14 @@ export function createFileLoader(): FileLoader {
     };
 
     async function get(options: FetchRequestParameters): Promise<FileLoaderResponse> {
-        const {url, responseType, mimeType, origin, forceCache, originLoadable} = options;
+        const {url, responseType, origin, forceCache, originLoadable} = options;
+        try {
+            if (isRestrictedURL(new URL(url))) {
+                return {error: new Error(`Loading ${url} is not allowed`)};
+            }
+        } catch (err) {
+            return {error: new Error(`Invalid URL ${url}`)};
+        }
         const cache = caches[responseType];
         const load = loaders[responseType];
         const limiter = limiters[responseType];
@@ -255,7 +275,7 @@ export function createFileLoader(): FileLoader {
         }
 
         try {
-            const data = await load(url, mimeType, origin, forceCache, originLoadable);
+            const data = await load(url, forceCache, originLoadable);
             cache.set(key, data);
             limiter.loaded(limiterKey, data);
             return {data};

@@ -57,6 +57,17 @@ const stateIndependentMessages: Array<MessageTypeCStoBG | MessageTypeUItoBG> = [
     MessageTypeCStoBG.FETCH,
 ];
 
+function getSenderOrigin(sender: chrome.runtime.MessageSender): string {
+    if (sender.origin && sender.origin !== 'null') {
+        return sender.origin;
+    }
+    try {
+        return new URL(sender.url!).origin;
+    } catch (err) {
+        return 'null';
+    }
+}
+
 /**
  * Note: On Chromium builds, we use documentId if it is available.
  * We avoid messaging using frameId entirely since when document is pre-rendered, it gets a temporary frameId
@@ -251,9 +262,11 @@ export default class TabManager {
                             return false;
                         }
                     }
-                    const {url, responseType, mimeType, origin, originLoadable} = message.data;
+                    const {url, responseType} = message.data;
+                    const origin = getSenderOrigin(sender);
+                    const originLoadable = message.data.originLoadable === true;
                     const forceCache = sender.tab ? !sender.tab.incognito : false;
-                    const params = {url, responseType, mimeType, origin, forceCache, originLoadable};
+                    const params = {url, responseType, origin, forceCache, originLoadable};
                     if (!TabManager.fileLoader) {
                         TabManager.fileLoader = createFileLoader();
                     }

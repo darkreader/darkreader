@@ -3,6 +3,8 @@ import {MessageTypeBGtoCS, MessageTypeCStoBG} from '../../utils/message';
 import {countRequestFailure, hasTooManyFailures, loadAsDataURL, loadAsText, shouldIgnoreCors} from '../../utils/network';
 import {generateUID} from '../../utils/uid';
 
+declare const __CHROMIUM_MV2__: boolean;
+declare const __CHROMIUM_MV3__: boolean;
 declare const __FIREFOX_MV2__: boolean;
 declare const __TEST__: boolean;
 
@@ -26,11 +28,95 @@ export function isLoadable(url: URL): boolean {
     return loadableOrigins.has(url.origin);
 }
 
-export function markAsLoadable(url: string): void {
+function markAsLoadable(url: string): void {
     try {
         loadableOrigins.add(new URL(url, location.href).origin);
     } catch (err) {
     }
+}
+
+const REACH_TIMEOUT = 10000;
+const reachResults = new Map<string, Promise<boolean>>();
+
+async function tryReach(url: string): Promise<boolean> {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), REACH_TIMEOUT);
+    try {
+        await fetch(url, {
+            mode: 'no-cors',
+            credentials: 'omit',
+            cache: 'no-store',
+            signal: controller.signal,
+        });
+        return true;
+    } catch (err) {
+        return false;
+    } finally {
+        clearTimeout(timeout);
+    }
+}
+
+function isReachable(url: URL): Promise<boolean> {
+    let result = reachResults.get(url.origin);
+    if (!result) {
+        result = tryReach(url.href);
+        reachResults.set(url.origin, result);
+    }
+    return result;
+}
+
+function waitForElementLoad(element: HTMLImageElement | HTMLLinkElement, startLoading: () => void): Promise<boolean> {
+    return new Promise((resolve) => {
+        const done = (loaded: boolean) => {
+            clearTimeout(timeout);
+            element.onload = null;
+            element.onerror = null;
+            resolve(loaded);
+        };
+        const timeout = setTimeout(() => done(false), REACH_TIMEOUT);
+        element.onload = (e) => e.isTrusted && done(true);
+        element.onerror = (e) => (e as Event).isTrusted && done(false);
+        startLoading();
+    });
+}
+
+async function canLoadImage(url: string): Promise<boolean> {
+    const image = new Image();
+    return await waitForElementLoad(image, () => {
+        image.src = url;
+    });
+}
+
+async function canLoadCSS(url: string): Promise<boolean> {
+    const link = document.createElement('link');
+    link.classList.add('darkreader');
+    link.rel = 'stylesheet';
+    link.media = 'not all';
+    link.href = url;
+    let wasModified = false;
+    const observer = new MutationObserver(() => {
+        wasModified = true;
+    });
+    observer.observe(link, {attributes: true});
+    const loaded = await waitForElementLoad(link, () => {
+        (document.head || document.documentElement).appendChild(link);
+    });
+    if (observer.takeRecords().length > 0) {
+        wasModified = true;
+    }
+    observer.disconnect();
+    link.remove();
+    return loaded && !wasModified;
+}
+
+function sendFetchMessage(request: FetchRequest, originLoadable: boolean): Promise<string> {
+    return new Promise<string>((resolve, reject) => {
+        const id = generateUID();
+        resolvers.set(id, resolve);
+        rejectors.set(id, reject);
+        const data = {...request, originLoadable};
+        chrome.runtime.sendMessage<MessageCStoBG>({type: MessageTypeCStoBG.FETCH, data, id});
+    });
 }
 
 export async function bgFetch(request: FetchRequest): Promise<string> {
@@ -48,32 +134,9 @@ export async function bgFetch(request: FetchRequest): Promise<string> {
             throw new Error(`Too many failed requests for ${request.origin}`);
         }
         if (!originLoadable) {
-            let checkWasSuccessful = false;
-            const setListeners = (element: HTMLImageElement | HTMLLinkElement, resolve: (value: boolean) => void) => {
-                const done = (loaded: boolean) => {
-                    clearTimeout(timeout);
-                    resolve(loaded);
-                };
-                const timeout = setTimeout(() => done(false), 10000);
-                element.onload = () => done(true);
-                element.onerror = () => done(false);
-            };
-            if (request.responseType === 'data-url') {
-                checkWasSuccessful = await new Promise<boolean>((resolve) => {
-                    const image = new Image();
-                    setListeners(image, resolve);
-                    image.src = request.url;
-                });
-            } else {
-                checkWasSuccessful = await new Promise<boolean>((resolve) => {
-                    const link = document.createElement('link');
-                    link.rel = 'preload';
-                    link.as = 'style';
-                    setListeners(link, resolve);
-                    link.href = request.url;
-                    (document.head || document.documentElement).appendChild(link);
-                });
-            }
+            const checkWasSuccessful = request.responseType === 'data-url' ?
+                await canLoadImage(request.url) :
+                await canLoadCSS(request.url);
             if (!checkWasSuccessful) {
                 throw new Error('Cross-origin limit reached');
             }
@@ -89,13 +152,24 @@ export async function bgFetch(request: FetchRequest): Promise<string> {
             throw err;
         }
     }
-    return new Promise<string>((resolve, reject) => {
-        const id = generateUID();
-        resolvers.set(id, resolve);
-        rejectors.set(id, reject);
-        const data = {...request, originLoadable};
-        chrome.runtime.sendMessage<MessageCStoBG>({type: MessageTypeCStoBG.FETCH, data, id});
-    });
+    const canRetry = (__CHROMIUM_MV2__ || __CHROMIUM_MV3__) && !originLoadable;
+    if (!canRetry) {
+        return await sendFetchMessage(request, originLoadable);
+    }
+    const forceCache = !chrome?.extension?.inIncognitoContext;
+    if (hasTooManyFailures(request.origin, forceCache)) {
+        throw new Error(`Too many failed requests for ${request.origin}`);
+    }
+    try {
+        return await sendFetchMessage(request, false);
+    } catch (err) {
+        if (!(await isReachable(parsedURL))) {
+            countRequestFailure(request.origin, forceCache);
+            throw err;
+        }
+    }
+    markAsLoadable(request.url);
+    return await sendFetchMessage(request, true);
 }
 
 chrome.runtime.onMessage.addListener(({type, data, error, id}: MessageBGtoCS) => {

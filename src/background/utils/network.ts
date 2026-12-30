@@ -3,6 +3,8 @@ import {isXMLHttpRequestSupported, isFetchSupported} from '../../utils/platform'
 import {getStringSize} from '../../utils/text';
 import {getDuration} from '../../utils/time';
 
+declare const __CHROMIUM_MV2__: boolean;
+declare const __CHROMIUM_MV3__: boolean;
 declare const __TEST__: boolean;
 
 interface RequestParams {
@@ -247,18 +249,20 @@ export function createFileLoader(): FileLoader {
             return {error: new Error(`Too many failed requests for ${origin}`)};
         }
 
-        if (limiter.loading(key)) {
-            return limiter.wait(key);
+        const limiterKey = `${originLoadable ? 'l' : 'f'} ${key}`;
+        if (limiter.loading(limiterKey)) {
+            return limiter.wait(limiterKey);
         }
 
         try {
             const data = await load(url, mimeType, origin, forceCache, originLoadable);
             cache.set(key, data);
-            limiter.loaded(key, data);
+            limiter.loaded(limiterKey, data);
             return {data};
         } catch (error: any) {
-            limiter.failed(key, error);
-            if (origin) {
+            limiter.failed(limiterKey, error);
+            const canRetry = (__CHROMIUM_MV2__ || __CHROMIUM_MV3__) && originLoadable === false;
+            if (origin && !canRetry) {
                 countRequestFailure(origin, cached);
             }
             return {error};

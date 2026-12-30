@@ -12,7 +12,9 @@ declare global {
     }
 }
 
-async function getOKResponse(url: string, mimeType: string | undefined, origin: string | undefined, forceCache: boolean | undefined, originLoadable: boolean | undefined): Promise<Response> {
+export const REDIRECT_ERROR = 'Redirect was not followed';
+
+async function getOKResponse(url: string, mimeType: string | undefined, origin: string | undefined, forceCache: boolean | undefined, originLoadable: boolean | undefined, rejectRedirect?: boolean): Promise<Response> {
     const sameOrigin = origin && url.startsWith(`${origin}/`);
     const cache: RequestCache = forceCache === false || !sameOrigin ? 'no-store' : 'force-cache';
     const credentials = sameOrigin ? undefined : 'omit';
@@ -30,6 +32,9 @@ async function getOKResponse(url: string, mimeType: string | undefined, origin: 
     );
 
     if (response.type === 'opaqueredirect') {
+        if (rejectRedirect) {
+            throw new Error(REDIRECT_ERROR);
+        }
         response = __FIREFOX_MV2__ ? await contentFetchRedirect(url, cache) : await fetch(
             url,
             {
@@ -51,7 +56,7 @@ async function getOKResponse(url: string, mimeType: string | undefined, origin: 
         throw new Error(`Mime type mismatch when loading ${url}`);
     }
 
-    if (response.redirected && response.url && shouldIgnoreCors(new URL(response.url))) {
+    if (response.redirected && response.url && isRestrictedURL(new URL(response.url))) {
         throw new Error('Cross-origin limit reached');
     }
 
@@ -83,8 +88,8 @@ export async function readResponseAsDataURL(response: Response): Promise<string>
     return dataURL;
 }
 
-export async function loadAsText(url: string, mimeType?: string, origin?: string, forceCache?: boolean, originLoadable?: boolean): Promise<string> {
-    const response = await getOKResponse(url, mimeType, origin, forceCache, originLoadable);
+export async function loadAsText(url: string, mimeType?: string, origin?: string, forceCache?: boolean, originLoadable?: boolean, rejectRedirect?: boolean): Promise<string> {
+    const response = await getOKResponse(url, mimeType, origin, forceCache, originLoadable, rejectRedirect);
     return await response.text();
 }
 

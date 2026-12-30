@@ -1,4 +1,4 @@
-import {countRequestFailure, hasTooManyFailures, isRestrictedURL, loadAsDataURL, loadAsText} from '../../utils/network';
+import {countRequestFailure, hasTooManyFailures, isRestrictedURL, loadAsDataURL, loadAsText, REDIRECT_ERROR} from '../../utils/network';
 import {isXMLHttpRequestSupported, isFetchSupported} from '../../utils/platform';
 import {getStringSize} from '../../utils/text';
 import {getDuration} from '../../utils/time';
@@ -227,7 +227,7 @@ async function loadImage(url: string, forceCache?: boolean, originLoadable?: boo
 }
 
 async function loadCSS(url: string, forceCache?: boolean, originLoadable?: boolean): Promise<string> {
-    return await loadAsText(url, 'text/css', undefined, forceCache, originLoadable);
+    return await loadAsText(url, 'text/css', undefined, forceCache, originLoadable, true);
 }
 
 export function createFileLoader(): FileLoader {
@@ -282,7 +282,7 @@ export function createFileLoader(): FileLoader {
         } catch (error: any) {
             limiter.failed(limiterKey, error);
             const canRetry = (__CHROMIUM_MV2__ || __CHROMIUM_MV3__) && originLoadable === false;
-            if (origin && !canRetry) {
+            if (origin && !canRetry && error?.message !== REDIRECT_ERROR) {
                 countRequestFailure(origin, cached);
             }
             return {error};

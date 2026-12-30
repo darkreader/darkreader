@@ -1,6 +1,6 @@
 import type {MessageBGtoCS, MessageCStoBG} from '../../definitions';
 import {MessageTypeBGtoCS, MessageTypeCStoBG} from '../../utils/message';
-import {countRequestFailure, hasTooManyFailures, loadAsDataURL, loadAsText, readResponseAsDataURL, shouldIgnoreCors} from '../../utils/network';
+import {countRequestFailure, hasTooManyFailures, loadAsDataURL, loadAsText, readResponseAsDataURL, REDIRECT_ERROR, shouldIgnoreCors} from '../../utils/network';
 import {generateUID} from '../../utils/uid';
 
 declare const __CHROMIUM_MV2__: boolean;
@@ -121,6 +121,33 @@ function sendFetchMessage(request: FetchRequest, originLoadable: boolean): Promi
     });
 }
 
+async function fetchContent(request: FetchRequest): Promise<string> {
+    const {url, responseType, mimeType} = request;
+    const page = __FIREFOX_MV2__ ? content : window;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), REACH_TIMEOUT);
+    try {
+        const response = await page.fetch(url, {
+            mode: 'cors',
+            credentials: 'omit',
+            cache: 'no-store',
+            signal: controller.signal,
+        });
+        const contentType = response.headers.get('Content-Type');
+        if (mimeType && !(contentType === mimeType || contentType?.startsWith(`${mimeType};`))) {
+            throw new Error(`Mime type mismatch when loading ${url}`);
+        }
+        if (!response.ok) {
+            throw new Error(`Unable to load ${url} ${response.status} ${response.statusText}`);
+        }
+        return responseType === 'data-url' ?
+            await readResponseAsDataURL(response) :
+            await response.text();
+    } finally {
+        clearTimeout(timeout);
+    }
+}
+
 export async function bgFetch(request: FetchRequest): Promise<string> {
     if ((window as any).DarkReader?.Plugins?.fetch) {
         return (window as any).DarkReader.Plugins.fetch(request);
@@ -141,31 +168,6 @@ export async function bgFetch(request: FetchRequest): Promise<string> {
                     return Boolean(navigator.serviceWorker?.controller);
                 } catch (err) {
                     return true;
-                }
-            };
-            const fetchContent = async (request: FetchRequest) => {
-                const {url, responseType, mimeType} = request;
-                const controller = new AbortController();
-                const timeout = setTimeout(() => controller.abort(), REACH_TIMEOUT);
-                try {
-                    const response = await content.fetch(url, {
-                        mode: 'cors',
-                        credentials: 'omit',
-                        cache: 'no-store',
-                        signal: controller.signal,
-                    });
-                    const contentType = response.headers.get('Content-Type');
-                    if (mimeType && !(contentType === mimeType || contentType?.startsWith(`${mimeType};`))) {
-                        throw new Error(`Mime type mismatch when loading ${url}`);
-                    }
-                    if (!response.ok) {
-                        throw new Error(`Unable to load ${url} ${response.status} ${response.statusText}`);
-                    }
-                    return responseType === 'data-url' ?
-                        await readResponseAsDataURL(response) :
-                        await response.text();
-                } finally {
-                    clearTimeout(timeout);
                 }
             };
             if (hasServiceWorker()) {
@@ -192,9 +194,17 @@ export async function bgFetch(request: FetchRequest): Promise<string> {
             throw err;
         }
     }
-    const canRetry = (__CHROMIUM_MV2__ || __CHROMIUM_MV3__) && !originLoadable;
-    if (!canRetry) {
+    if (!__CHROMIUM_MV2__ && !__CHROMIUM_MV3__) {
         return await sendFetchMessage(request, originLoadable);
+    }
+    const handleRedirect = async (err: any) => {
+        if (err?.message === REDIRECT_ERROR) {
+            return await fetchContent(request);
+        }
+        throw err;
+    };
+    if (originLoadable) {
+        return await sendFetchMessage(request, true).catch(handleRedirect);
     }
     const forceCache = !chrome?.extension?.inIncognitoContext;
     if (hasTooManyFailures(request.origin, forceCache)) {
@@ -202,14 +212,17 @@ export async function bgFetch(request: FetchRequest): Promise<string> {
     }
     try {
         return await sendFetchMessage(request, false);
-    } catch (err) {
+    } catch (err: any) {
+        if (err?.message === REDIRECT_ERROR) {
+            return await handleRedirect(err);
+        }
         if (!(await isReachable(parsedURL))) {
             countRequestFailure(request.origin, forceCache);
             throw err;
         }
     }
     markAsLoadable(request.url);
-    return await sendFetchMessage(request, true);
+    return await sendFetchMessage(request, true).catch(handleRedirect);
 }
 
 chrome.runtime.onMessage.addListener(({type, data, error, id}: MessageBGtoCS) => {

@@ -1,12 +1,14 @@
 import type {MessageBGtoCS, MessageCStoBG} from '../../definitions';
 import {MessageTypeBGtoCS, MessageTypeCStoBG} from '../../utils/message';
-import {countRequestFailure, hasTooManyFailures, loadAsDataURL, loadAsText, shouldIgnoreCors} from '../../utils/network';
+import {countRequestFailure, hasTooManyFailures, loadAsDataURL, loadAsText, readResponseAsDataURL, shouldIgnoreCors} from '../../utils/network';
 import {generateUID} from '../../utils/uid';
 
 declare const __CHROMIUM_MV2__: boolean;
 declare const __CHROMIUM_MV3__: boolean;
 declare const __FIREFOX_MV2__: boolean;
 declare const __TEST__: boolean;
+
+declare const content: {fetch: typeof fetch};
 
 interface FetchRequest {
     url: string;
@@ -134,11 +136,49 @@ export async function bgFetch(request: FetchRequest): Promise<string> {
             throw new Error(`Too many failed requests for ${request.origin}`);
         }
         if (!originLoadable) {
+            const hasServiceWorker = () => {
+                try {
+                    return Boolean(navigator.serviceWorker?.controller);
+                } catch (err) {
+                    return true;
+                }
+            };
+            const fetchContent = async (request: FetchRequest) => {
+                const {url, responseType, mimeType} = request;
+                const controller = new AbortController();
+                const timeout = setTimeout(() => controller.abort(), REACH_TIMEOUT);
+                try {
+                    const response = await content.fetch(url, {
+                        mode: 'cors',
+                        credentials: 'omit',
+                        cache: 'no-store',
+                        signal: controller.signal,
+                    });
+                    const contentType = response.headers.get('Content-Type');
+                    if (mimeType && !(contentType === mimeType || contentType?.startsWith(`${mimeType};`))) {
+                        throw new Error(`Mime type mismatch when loading ${url}`);
+                    }
+                    if (!response.ok) {
+                        throw new Error(`Unable to load ${url} ${response.status} ${response.statusText}`);
+                    }
+                    return responseType === 'data-url' ?
+                        await readResponseAsDataURL(response) :
+                        await response.text();
+                } finally {
+                    clearTimeout(timeout);
+                }
+            };
+            if (hasServiceWorker()) {
+                return await fetchContent(request);
+            }
             const checkWasSuccessful = request.responseType === 'data-url' ?
                 await canLoadImage(request.url) :
                 await canLoadCSS(request.url);
             if (!checkWasSuccessful) {
                 throw new Error('Cross-origin limit reached');
+            }
+            if (hasServiceWorker()) {
+                return await fetchContent(request);
             }
             markAsLoadable(request.url);
         }

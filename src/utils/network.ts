@@ -19,13 +19,14 @@ async function getOKResponse(url: string, mimeType: string | undefined, origin: 
     const cache: RequestCache = forceCache === false || !sameOrigin ? 'no-store' : 'force-cache';
     const credentials = sameOrigin ? undefined : 'omit';
     const redirect = mimeType === 'text/css' ? 'manual' : 'error';
+    const referrer = origin === 'null' ? undefined : origin;
     const targetAddressSpace = (!__TEST__ && originLoadable === false) ? 'public' : undefined;
     let response = await fetch(
         url,
         {
             cache,
             credentials,
-            referrer: origin,
+            referrer,
             redirect,
             targetAddressSpace,
         },
@@ -40,7 +41,7 @@ async function getOKResponse(url: string, mimeType: string | undefined, origin: 
             {
                 cache,
                 credentials: 'omit',
-                referrer: origin,
+                referrer,
                 targetAddressSpace: 'public',
             },
         );

@@ -157,13 +157,35 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
         if (mutations.some((m) => m.type === 'characterData') && containsCSSImport()) {
             // Sometimes when <style> element text is too long, it
             // may still be loading and contain @import later.
-            const cssText = (element.textContent ?? '').trim();
-            createOrUpdateCORSCopy(cssText, location.href).then(update);
+            if (element.sheet) {
+                const cssText = (element.textContent ?? '').trim();
+                createOrUpdateCORSCopy(cssText, location.href).then(update);
+            } else {
+                waitForStyleLoad();
+            }
         } else {
             update();
         }
     });
     const observerOptions: MutationObserverInit = {attributes: true, childList: true, subtree: true, characterData: true};
+
+    function waitForStyleLoad() {
+        element.addEventListener('load', onStyleLoad);
+        element.addEventListener('error', onStyleLoad);
+    }
+
+    function stopWaitingForStyleLoad() {
+        element.removeEventListener('load', onStyleLoad);
+        element.removeEventListener('error', onStyleLoad);
+    }
+
+    function onStyleLoad() {
+        stopWaitingForStyleLoad();
+        if (element.sheet && containsCSSImport()) {
+            const cssText = element.textContent!.trim();
+            createOrUpdateCORSCopy(cssText, getCSSBaseBath(location.href)).then(update);
+        }
+    }
 
     function containsCSSImport() {
         if (!(element instanceof HTMLStyleElement)) {
@@ -300,6 +322,8 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
                 if (!hasImports(cssRules, false)) {
                     return cssRules;
                 }
+            } else if (element.integrity) {
+                return null;
             }
 
             try {
@@ -313,6 +337,10 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
                 return null;
             }
         } else if (containsCSSImport()) {
+            if (!element.sheet) {
+                waitForStyleLoad();
+                return null;
+            }
             cssText = element.textContent!.trim();
             cssBasePath = getCSSBaseBath(location.href);
         } else {
@@ -494,6 +522,7 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
 
     function pause() {
         observer.disconnect();
+        stopWaitingForStyleLoad();
         cancelAsyncOperations = true;
         syncStylePositionWatcher && syncStylePositionWatcher.stop();
         sheetChangeWatcher.stop();
@@ -597,7 +626,30 @@ function getCSSImportURL(importDeclaration: string) {
     return '';
 }
 
+const blockedUrls = new Set<string>();
+
+document.addEventListener('securitypolicyviolation', (e) => {
+    if (e.isTrusted && e.disposition === 'enforce' && e.effectiveDirective.startsWith('style-src')) {
+        blockedUrls.add(e.blockedURI);
+    }
+}, true);
+
+function throwIfBlocked(url: string) {
+    const {protocol, href, hash} = new URL(url);
+    const blockedUrl = protocol.startsWith('http') ? href.slice(0, href.length - hash.length) : protocol.slice(0, -1);
+    if (blockedUrls.has(blockedUrl)) {
+        throw new Error(`Link loading blocked ${url}`);
+    }
+}
+
 async function loadText(url: string) {
+    throwIfBlocked(url);
+    const text = await loadTextUnchecked(url);
+    throwIfBlocked(url);
+    return text;
+}
+
+async function loadTextUnchecked(url: string) {
     if (url.startsWith('data:')) {
         return await (await fetch(url)).text();
     }
@@ -609,13 +661,14 @@ async function loadText(url: string) {
 
     const parsedURL = new URL(url);
     let text: string;
-    if (parsedURL.origin === location.origin) {
+    const origin = self.origin;
+    if (parsedURL.origin === origin) {
         const forceCache = !chrome?.extension?.inIncognitoContext;
-        text = await loadAsText(url, 'text/css', location.origin, forceCache);
+        text = await loadAsText(url, 'text/css', origin, forceCache);
     } else {
-        text = await bgFetch({url, responseType: 'text', mimeType: 'text/css', origin: location.origin});
+        text = await bgFetch({url, responseType: 'text', mimeType: 'text/css', origin});
     }
-    if (!__FIREFOX_MV2__ && parsedURL.origin === location.origin) {
+    if (!__FIREFOX_MV2__ && parsedURL.origin === origin) {
         writeCSSFetchCache(url, text);
     }
     return text;

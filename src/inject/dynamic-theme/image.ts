@@ -97,11 +97,12 @@ export async function getImageDetails(url: string): Promise<ImageDetails> {
 
 async function getDataURL(url: string): Promise<string> {
     const parsedURL = new URL(url);
-    if (parsedURL.origin === location.origin) {
+    const origin = self.origin;
+    if (parsedURL.origin === origin) {
         const forceCache = !chrome?.extension?.inIncognitoContext;
         return await loadAsDataURL(url, undefined, undefined, forceCache);
     }
-    return await bgFetch({url, responseType: 'data-url', origin: location.origin});
+    return await bgFetch({url, responseType: 'data-url', origin});
 }
 
 async function tryCreateImageBitmap(blob: Blob) {

@@ -6,6 +6,7 @@ import {generateUID} from '../../utils/uid';
 declare const __CHROMIUM_MV2__: boolean;
 declare const __CHROMIUM_MV3__: boolean;
 declare const __FIREFOX_MV2__: boolean;
+declare const __THUNDERBIRD__: boolean;
 declare const __TEST__: boolean;
 
 declare const content: {fetch: typeof fetch};
@@ -116,7 +117,7 @@ function canPageLoadImage(url: string): Promise<boolean> {
 }
 
 async function canLoadImage(url: string): Promise<boolean> {
-    if (__FIREFOX_MV2__) {
+    if (__FIREFOX_MV2__ || __THUNDERBIRD__) {
         const image = document.createElementNS('http://www.w3.org/2000/svg', 'image');
         return await waitForElementLoad(image, () => {
             image.setAttribute('href', url);
@@ -233,6 +234,9 @@ export async function bgFetch(request: FetchRequest): Promise<string> {
             countRequestFailure(request.origin, forceCache);
             throw err;
         }
+    }
+    if (__THUNDERBIRD__ && request.responseType === 'text' && !(await canLoadCSS(request.url))) {
+        throw new Error('Cross-origin limit reached');
     }
     if (!__CHROMIUM_MV2__ && !__CHROMIUM_MV3__) {
         return await sendFetchMessage(request, originLoadable);

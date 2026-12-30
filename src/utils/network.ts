@@ -1,7 +1,10 @@
 import {isFirefox} from './platform';
 import {getDuration} from './time';
 
+declare const __FIREFOX_MV2__: boolean;
 declare const __TEST__: boolean;
+
+declare const content: {fetch: typeof fetch};
 
 declare global {
     interface RequestInit {
@@ -27,7 +30,7 @@ async function getOKResponse(url: string, mimeType: string | undefined, origin: 
     );
 
     if (response.type === 'opaqueredirect') {
-        response = await fetch(
+        response = __FIREFOX_MV2__ ? await contentFetchRedirect(url, cache) : await fetch(
             url,
             {
                 cache,
@@ -114,6 +117,23 @@ export function countRequestFailure(origin: string, forceCache: boolean): void {
     const expires = failureExpires.get(key) ?? 0;
     failureCounters.set(key, now > expires ? 1 : (failureCounters.get(key) ?? 0) + 1);
     failureExpires.set(key, now + FAILURE_TTL);
+}
+
+const REDIRECT_TIMEOUT = 10000;
+
+async function contentFetchRedirect(url: string, cache: RequestCache): Promise<Response> {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), REDIRECT_TIMEOUT);
+    try {
+        return await content.fetch(url, {
+            mode: 'cors',
+            credentials: 'omit',
+            cache,
+            signal: controller.signal,
+        });
+    } finally {
+        clearTimeout(timeout);
+    }
 }
 
 const MAX_CORS_HOSTS = 16;

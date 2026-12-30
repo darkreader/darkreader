@@ -67,7 +67,7 @@ function isReachable(url: URL): Promise<boolean> {
     return result;
 }
 
-function waitForElementLoad(element: HTMLImageElement | HTMLLinkElement, startLoading: () => void): Promise<boolean> {
+function waitForElementLoad(element: SVGImageElement | HTMLLinkElement, startLoading: () => void): Promise<boolean> {
     return new Promise((resolve) => {
         const done = (loaded: boolean) => {
             clearTimeout(timeout);
@@ -82,11 +82,50 @@ function waitForElementLoad(element: HTMLImageElement | HTMLLinkElement, startLo
     });
 }
 
-async function canLoadImage(url: string): Promise<boolean> {
-    const image = new Image();
-    return await waitForElementLoad(image, () => {
-        image.src = url;
+const blockedImages = new Set<string>();
+
+document.addEventListener('securitypolicyviolation', (e) => {
+    if (e.isTrusted && e.disposition === 'enforce' && e.effectiveDirective === 'img-src') {
+        blockedImages.add(e.blockedURI);
+    }
+}, true);
+
+export function isImageBlocked(url: string): boolean {
+    return blockedImages.has(url.split('#')[0]);
+}
+
+let canUseProxy = false;
+document.addEventListener('__darkreader__inlineScriptsAllowed', () => canUseProxy = true, {once: true});
+
+function canPageLoadImage(url: string): Promise<boolean> {
+    return new Promise((resolve) => {
+        const done = (loaded: boolean) => {
+            clearTimeout(timeout);
+            document.removeEventListener('__darkreader__imageCheckResponse', onResponse);
+            resolve(loaded);
+        };
+        const onResponse = ((e: CustomEvent) => {
+            if (e.detail?.url === url) {
+                done(e.detail.loaded === true);
+            }
+        }) as EventListener;
+        const timeout = setTimeout(() => done(false), REACH_TIMEOUT);
+        document.addEventListener('__darkreader__imageCheckResponse', onResponse);
+        document.dispatchEvent(new CustomEvent('__darkreader__imageCheckRequest', {detail: {url}}));
     });
+}
+
+async function canLoadImage(url: string): Promise<boolean> {
+    if (__FIREFOX_MV2__) {
+        const image = document.createElementNS('http://www.w3.org/2000/svg', 'image');
+        return await waitForElementLoad(image, () => {
+            image.setAttribute('href', url);
+        });
+    }
+    if (__CHROMIUM_MV3__ || (__CHROMIUM_MV2__ && canUseProxy)) {
+        return await canPageLoadImage(url);
+    }
+    return true;
 }
 
 async function canLoadCSS(url: string): Promise<boolean> {
@@ -156,6 +195,10 @@ export async function bgFetch(request: FetchRequest): Promise<string> {
     if (shouldIgnoreCors(parsedURL)) {
         throw new Error('Cross-origin limit reached');
     }
+    if (request.responseType === 'data-url' && !(await canLoadImage(request.url))) {
+        await new Promise((resolve) => setTimeout(resolve));
+        throw new Error(`Image loading blocked ${request.url}`);
+    }
     const originLoadable = isLoadable(parsedURL);
     if (__FIREFOX_MV2__) {
         const forceCache = !chrome?.extension?.inIncognitoContext;
@@ -173,10 +216,7 @@ export async function bgFetch(request: FetchRequest): Promise<string> {
             if (hasServiceWorker()) {
                 return await fetchContent(request);
             }
-            const checkWasSuccessful = request.responseType === 'data-url' ?
-                await canLoadImage(request.url) :
-                await canLoadCSS(request.url);
-            if (!checkWasSuccessful) {
+            if (request.responseType === 'text' && !(await canLoadCSS(request.url))) {
                 throw new Error('Cross-origin limit reached');
             }
             if (hasServiceWorker()) {

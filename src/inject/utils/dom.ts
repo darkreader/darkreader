@@ -381,3 +381,7 @@ export function createOptimizedTreeObserver(root: Document | ShadowRoot, callbac
         },
     };
 }
+
+export function calculateLayout(): void {
+    document.dispatchEvent(new CustomEvent('__darkreader__calculateLayout'));
+}

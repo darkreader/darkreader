@@ -14,6 +14,7 @@ import {cssURLRegex, getCSSURLValue, getCSSBaseBath, getRuleMediaText, escapeCSS
 import type {ImageDetails} from './image';
 import {getImageDetails, getFilteredImageURL, getSolidColorImageURL, cleanImageProcessingCache, requestBlobURLCheck, isBlobURLCheckResultReady, tryConvertDataURLToBlobURL} from './image';
 import {modifyBackgroundColor, modifyBorderColor, modifyForegroundColor, modifyGradientColor, modifyShadowColor, clearColorModificationCache} from './modify-colors';
+import {isImageBlocked} from './network';
 import {getSheetScope} from './style-scope';
 import type {CSSVariableModifier, VariablesStore} from './variables';
 
@@ -576,6 +577,9 @@ export function getBgImageModifier(
                     if (blobURL) {
                         return `url("${blobURL}")`;
                     }
+                }
+                if (isImageBlocked(url)) {
+                    return 'none';
                 }
                 return `url("${escapeCSSURLValue(url)}")`;;
             };

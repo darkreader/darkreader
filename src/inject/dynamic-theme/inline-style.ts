@@ -5,7 +5,7 @@ import {isShadowDomSupported} from '../../utils/platform';
 import {throttle} from '../../utils/throttle';
 import {getDuration} from '../../utils/time';
 import {getAbsoluteURL} from '../../utils/url';
-import {iterateShadowHosts, createOptimizedTreeObserver, isReadyStateComplete, addReadyStateCompleteListener, addDOMReadyListener, isDOMReady} from '../utils/dom';
+import {iterateShadowHosts, createOptimizedTreeObserver, isReadyStateComplete, addReadyStateCompleteListener, addDOMReadyListener, isDOMReady, calculateLayout} from '../utils/dom';
 import {logWarn} from '../utils/log';
 
 import {iterateCSSDeclarations} from './css-rules';
@@ -606,6 +606,7 @@ export function overrideInlineStyle(element: HTMLElement, theme: Theme, ignoreIn
                         if (!root) {
                             return;
                         }
+                        calculateLayout();
                         if (svgRootSizeTestResults.has(root)) {
                             isSVGSmall = svgRootSizeTestResults.get(root)!;
                         } else {

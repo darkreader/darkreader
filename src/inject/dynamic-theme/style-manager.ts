@@ -666,6 +666,8 @@ async function loadTextUnchecked(url: string) {
         const forceCache = !chrome?.extension?.inIncognitoContext;
         text = await loadAsText(url, 'text/css', origin, forceCache);
     } else {
+        await new Promise((resolve) => setTimeout(resolve));
+        throwIfBlocked(url);
         text = await bgFetch({url, responseType: 'text', mimeType: 'text/css', origin});
     }
     if (!__FIREFOX_MV2__ && parsedURL.origin === origin) {

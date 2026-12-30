@@ -224,6 +224,19 @@ export function injectProxy(enableStyleSheetsProxy: boolean, enableCustomElement
 
     documentEventListener('__darkreader__blobURLCheckRequest', checkBlobURLSupport);
 
+    function checkImage(e: CustomEvent) {
+        const {url} = e.detail;
+        const respond = (loaded: boolean) => {
+            document.dispatchEvent(new CustomEvent('__darkreader__imageCheckResponse', {detail: {url, loaded}}));
+        };
+        const image = new Image();
+        image.onload = () => respond(true);
+        image.onerror = () => respond(false);
+        image.src = url;
+    }
+
+    documentEventListener('__darkreader__imageCheckRequest', checkImage);
+
     if (enableStyleSheetsProxy) {
         overrideProperty(Document, 'styleSheets', {
             get: (native) => function () {

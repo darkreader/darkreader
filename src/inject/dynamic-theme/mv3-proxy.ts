@@ -40,6 +40,8 @@ function dedicatedPath() {
     document.addEventListener(EVENT_CLEAN_UP, cleanUpReceiver);
 }
 
+document.addEventListener('__darkreader__calculateLayout', () => document.documentElement?.offsetHeight);
+
 function inject() {
     if (document.documentElement.dataset[key] !== undefined) {
         logInfo('MV3 proxy injector: proxy exits because everything is done.');

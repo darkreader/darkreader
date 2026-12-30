@@ -212,6 +212,7 @@ export interface FetchRequestParameters {
     url: string;
     responseType: 'data-url' | 'text';
     origin?: string;
+    topOrigin?: string;
     forceCache?: boolean;
     originLoadable?: boolean;
 }
@@ -247,7 +248,7 @@ export function createFileLoader(): FileLoader {
     };
 
     async function get(options: FetchRequestParameters): Promise<FileLoaderResponse> {
-        const {url, responseType, origin, forceCache, originLoadable} = options;
+        const {url, responseType, origin, topOrigin, forceCache, originLoadable} = options;
         try {
             if (isRestrictedURL(new URL(url))) {
                 return {error: new Error(`Loading ${url} is not allowed`)};
@@ -259,7 +260,7 @@ export function createFileLoader(): FileLoader {
         const load = loaders[responseType];
         const limiter = limiters[responseType];
         const cached = forceCache !== false;
-        const key = `${cached ? 'c' : 'n'} ${origin ?? ''} ${url}`;
+        const key = `${cached ? 'c' : 'n'} ${topOrigin ?? ''} ${origin ?? ''} ${url}`;
         if (cache.has(key)) {
             const data = cache.get(key)!;
             return {data};
@@ -276,7 +277,9 @@ export function createFileLoader(): FileLoader {
 
         try {
             const data = await load(url, forceCache, originLoadable);
-            cache.set(key, data);
+            if (cached) {
+                cache.set(key, data);
+            }
             limiter.loaded(limiterKey, data);
             return {data};
         } catch (error: any) {

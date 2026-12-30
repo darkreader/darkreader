@@ -57,15 +57,19 @@ const stateIndependentMessages: Array<MessageTypeCStoBG | MessageTypeUItoBG> = [
     MessageTypeCStoBG.FETCH,
 ];
 
+function getURLOrigin(url: string | undefined): string {
+    try {
+        return new URL(url!).origin;
+    } catch (err) {
+        return 'null';
+    }
+}
+
 function getSenderOrigin(sender: chrome.runtime.MessageSender): string {
     if (sender.origin && sender.origin !== 'null') {
         return sender.origin;
     }
-    try {
-        return new URL(sender.url!).origin;
-    } catch (err) {
-        return 'null';
-    }
+    return getURLOrigin(sender.url);
 }
 
 /**
@@ -264,9 +268,10 @@ export default class TabManager {
                     }
                     const {url, responseType} = message.data;
                     const origin = getSenderOrigin(sender);
+                    const topOrigin = getURLOrigin(sender.tab?.url);
                     const originLoadable = message.data.originLoadable === true;
                     const forceCache = sender.tab ? !sender.tab.incognito : false;
-                    const params = {url, responseType, origin, forceCache, originLoadable};
+                    const params = {url, responseType, origin, topOrigin, forceCache, originLoadable};
                     if (!TabManager.fileLoader) {
                         TabManager.fileLoader = createFileLoader();
                     }

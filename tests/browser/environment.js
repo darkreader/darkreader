@@ -64,6 +64,10 @@ export default class CustomJestEnvironment extends TestEnvironment {
      * @returns {Promise<Browser>}
      */
     async launchBrowser() {
+        const uiReady = Promise.all([
+            this.awaitForEvent('ready-/ui/popup/index.html'),
+            this.awaitForEvent('ready-/ui/devtools/index.html'),
+        ]);
         let browser;
         if (this.global.product === 'edge') {
             browser = await this.launchEdge();
@@ -74,6 +78,7 @@ export default class CustomJestEnvironment extends TestEnvironment {
         }
         // Wait for the extension to start
         await this.waitForStartup();
+        await uiReady;
         return browser;
     }
 

@@ -31,7 +31,7 @@ export async function getImageDetails(url: string): Promise<ImageDetails> {
         try {
             let dataURL = url.startsWith('data:') ? url : await getDataURL(url);
             const forceCache = !chrome?.extension?.inIncognitoContext;
-            const blob = tryConvertDataURLToBlobSync(dataURL) ?? await loadAsBlob(url, undefined, undefined, forceCache);
+            const blob = tryConvertDataURLToBlobSync(dataURL) ?? await loadAsBlob(dataURL, undefined, undefined, forceCache);
             let image: ImageBitmap | HTMLImageElement;
             let useViewBox = false;
             if (dataURL.startsWith('data:image/svg+xml')) {

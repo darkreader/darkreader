@@ -1,8 +1,9 @@
 import type {Theme} from '../../definitions';
 import {forEach} from '../../utils/array';
-import {cssStringRegex, removeCSSComments} from '../../utils/css-text/css-text';
+import {cssStringRegex, maskCSSStrings, removeCSSComments} from '../../utils/css-text/css-text';
 import {loadAsText} from '../../utils/network';
 import {isShadowDomSupported, isSafari, isFirefox} from '../../utils/platform';
+import {getParenthesesRange} from '../../utils/text';
 import {getAbsoluteURL, isRelativeHrefOnAbsolutePath} from '../../utils/url';
 import {readCSSFetchCache, writeCSSFetchCache} from '../cache';
 import {watchForNodePosition, removeNode, iterateShadowHosts, addReadyStateCompleteListener} from '../utils/dom';
@@ -78,6 +79,10 @@ const hostsBreakingOnSVGStyleOverride = [
     'www.onet.pl',
 ];
 
+function isStyleSheetRel(rel: string): boolean {
+    return rel.toLowerCase().split(/[ \t\n\r\f]+/).includes('stylesheet');
+}
+
 export function shouldManageStyle(element: Node | null): boolean {
     return (
         (
@@ -85,8 +90,7 @@ export function shouldManageStyle(element: Node | null): boolean {
             (element instanceof SVGStyleElement && !hostsBreakingOnSVGStyleOverride.includes(location.hostname)) ||
             (
                 element instanceof HTMLLinkElement &&
-                Boolean(element.rel) &&
-                element.rel.toLowerCase().includes('stylesheet') &&
+                isStyleSheetRel(element.rel) &&
                 Boolean(element.getAttribute('href')?.trim()) &&
                 !element.disabled &&
                 (isFirefox ? !element.href.startsWith('moz-extension://') : true) &&
@@ -324,7 +328,7 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
                 if (!hasImports(cssRules, false)) {
                     return cssRules;
                 }
-            } else if (element.integrity) {
+            } else if (element.integrity || !element.sheet) {
                 return null;
             }
 
@@ -621,6 +625,7 @@ async function linkLoading(link: HTMLLinkElement, loadingId: number) {
 }
 
 const importStringRegex = new RegExp(`^@import\\s*(${cssStringRegex.source})`, 'i');
+const importSourceRegex = new RegExp(`${cssStringRegex.source}|url\\((?:\\\\[\\s\\S]|[^)\\\\])*\\)`, 'gi');
 
 function getCSSImportURL(importDeclaration: string) {
     const stringMatch = importDeclaration.match(importStringRegex);
@@ -629,6 +634,19 @@ function getCSSImportURL(importDeclaration: string) {
     }
     const [cssURL] = getCSSURLs(importDeclaration);
     return cssURL ? getCSSURLValue(cssURL) : '';
+}
+
+function isCSSImportSupported(importDeclaration: string): boolean {
+    const masked = maskCSSStrings(importDeclaration);
+    if (importDeclaration.replace(importSourceRegex, '').includes('\\')) {
+        return false;
+    }
+    const match = masked.match(/(?:^|[^\w\-])supports\(/i);
+    if (!match) {
+        return true;
+    }
+    const range = getParenthesesRange(masked, match.index! + match[0].length - 1);
+    return Boolean(range) && CSS.supports(importDeclaration.substring(range!.start + 1, range!.end - 1));
 }
 
 const blockedUrls = new Set<string>();
@@ -640,8 +658,11 @@ document.addEventListener('securitypolicyviolation', (e) => {
 }, true);
 
 function throwIfBlocked(url: string) {
-    const {protocol, href, hash} = new URL(url);
-    const blockedUrl = protocol.startsWith('http') ? href.slice(0, href.length - hash.length) : protocol.slice(0, -1);
+    const parsedURL = new URL(url);
+    const {protocol} = parsedURL;
+    parsedURL.username = '';
+    parsedURL.password = '';
+    const blockedUrl = protocol.startsWith('http') ? parsedURL.href.split('#')[0] : protocol.slice(0, -1);
     if (blockedUrls.has(blockedUrl)) {
         throw new Error(`Link loading blocked ${url}`);
     }
@@ -719,7 +740,7 @@ async function replaceCSSImports(
         } else {
             const importURL = getCSSImportURL(match.text);
             const absoluteURL = getAbsoluteURL(basePath, importURL);
-            if (!importURL) {
+            if (!importURL || !isCSSImportSupported(match.text)) {
                 importedCSS = '';
             } else if (cache.has(absoluteURL)) {
                 importedCSS = cache.get(absoluteURL)!;

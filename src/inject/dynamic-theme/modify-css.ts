@@ -10,17 +10,17 @@ import {getAbsoluteURL} from '../../utils/url';
 import {readImageDetailsCache, writeImageDetailsCache} from '../cache';
 import {logWarn, logInfo} from '../utils/log';
 
-import {getCSSURLs, getCSSURLValue, matchCSSURLs, getCSSBaseBath, getRuleMediaText, escapeCSSURLValue} from './css-rules';
+import {getCSSURLValue, matchCSSURLs, getCSSBaseBath, getRuleMediaText, escapeCSSURLValue} from './css-rules';
 import type {ImageDetails} from './image';
 import {getImageDetails, getFilteredImageURL, getSolidColorImageURL, cleanImageProcessingCache, requestBlobURLCheck, isBlobURLCheckResultReady, tryConvertDataURLToBlobURL} from './image';
+import {canPropertyLoadImage, validateImages, hasSubstitution} from './image-validation';
 import {modifyBackgroundColor, modifyBorderColor, modifyForegroundColor, modifyGradientColor, modifyShadowColor, clearColorModificationCache} from './modify-colors';
-import {checkImageBlocked, isImageBlocked} from './network';
+import {checkImageAllowed, isImageBlocked} from './network';
 import {getSheetScope} from './style-scope';
 import type {CSSVariableModifier, VariablesStore} from './variables';
 
 
 declare const __CHROMIUM_MV3__: boolean;
-declare const __FIREFOX_MV2__: boolean;
 
 export type CSSValueModifier = (theme: Theme) => string | Promise<string | null>;
 
@@ -42,6 +42,7 @@ export interface ModifiableCSSDeclaration {
 export interface ModifiableCSSRule {
     selector: string;
     parentRule: CSSRule;
+    sourceRule: CSSStyleRule;
     declarations: ModifiableCSSDeclaration[];
 }
 
@@ -445,19 +446,29 @@ async function waitForMatchingElement(rule: CSSStyleRule): Promise<void> {
     });
 }
 
-function getIgnoredImageModifier(value: string, rule: CSSStyleRule): string | CSSValueModifier {
-    const urls = getCSSURLs(value)
-        .map((match) => getCSSURLValue(match))
-        .filter((url) => url && !url.startsWith('data:'))
-        .map((url) => getRuleAbsoluteUrl(url, rule))
-        .filter((url) => new URL(url).origin !== location.origin);
-    if (urls.length === 0) {
-        return value;
+export function guardImageDeclaration(
+    property: string,
+    value: string | Promise<string | null>,
+    sourceValue: string,
+    rule: CSSStyleRule,
+): {property: string; value: string | Promise<string | null>} | null {
+    if (!canPropertyLoadImage(property)) {
+        return {property, value};
     }
-    return async () => {
-        await waitForMatchingElement(rule);
-        const results = await Promise.all(urls.map(checkImageBlocked));
-        return results.includes(true) ? 'none' : value;
+    if (hasSubstitution(sourceValue)) {
+        return property === 'background' ? {property: 'background-color', value} : null;
+    }
+    const guard = (value: string) => validateImages(
+        value,
+        (url) => getRuleAbsoluteUrl(url, rule),
+        async (url) => {
+            await waitForMatchingElement(rule);
+            return await checkImageAllowed(url);
+        },
+    );
+    return {
+        property,
+        value: value instanceof Promise ? value.then((result) => result && guard(result)) : guard(value),
     };
 }
 
@@ -470,7 +481,7 @@ export function getBgImageModifier(
 ): string | CSSValueModifier | null {
     try {
         if (shouldIgnoreImage(rule.selectorText, ignoreImageSelectors)) {
-            return __FIREFOX_MV2__ ? getIgnoredImageModifier(value, rule) : value;
+            return value;
         }
 
         const gradients = parseGradient(value);

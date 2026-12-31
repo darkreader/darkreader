@@ -175,24 +175,7 @@ export class VariablesStore {
                         return;
                     }
                     const property = varNameWrapper(varName);
-                    let modifiedValue: string;
-                    if (isVarDependant(sourceValue)) {
-                        if (isConstructedColorVar(sourceValue)) {
-                            let value = insertVarValues(sourceValue, this.unstableVarValues);
-                            if (!value) {
-                                value = typeNum === VAR_TYPE_BG_COLOR ? '#ffffff' : '#000000';
-                            }
-                            modifiedValue = colorModifier(value, theme);
-                        } else {
-                            modifiedValue = replaceCSSVariablesNames(
-                                sourceValue,
-                                (v) => varNameWrapper(v),
-                                (fallback) => colorModifier(fallback, theme),
-                            );
-                        }
-                    } else {
-                        modifiedValue = colorModifier(sourceValue, theme);
-                    }
+                    const modifiedValue = this.modifyColorVariable(sourceValue, typeNum, varNameWrapper, colorModifier, theme);
                     declarations.push({
                         property,
                         value: modifiedValue,
@@ -258,6 +241,30 @@ export class VariablesStore {
                 onTypeChange: {addListener, removeListeners},
             };
         };
+    }
+
+    private modifyColorVariable(
+        sourceValue: string,
+        typeNum: number,
+        varNameWrapper: (name: string) => string,
+        colorModifier: (c: string, t: Theme) => string,
+        theme: Theme,
+    ) {
+        if (!isVarDependant(sourceValue)) {
+            return colorModifier(sourceValue, theme);
+        }
+        if (isConstructedColorVar(sourceValue)) {
+            let value = insertVarValues(sourceValue, this.unstableVarValues);
+            if (!value) {
+                value = typeNum === VAR_TYPE_BG_COLOR ? '#ffffff' : '#000000';
+            }
+            return colorModifier(value, theme);
+        }
+        return replaceCSSVariablesNames(
+            sourceValue,
+            (v) => varNameWrapper(v),
+            (fallback) => colorModifier(fallback, theme),
+        );
     }
 
     getModifierForVarDependant(property: string, sourceValue: string, rule?: CSSStyleRule): CSSValueModifier | null {
@@ -625,13 +632,13 @@ export class VariablesStore {
         iterateCSSDeclarations(document.documentElement.style, (property, value) => {
             if (isVariable(property)) {
                 if (this.isVarType(property, VAR_TYPE_BG_COLOR)) {
-                    declarations.set(wrapBgColorVariableName(property), tryModifyBgColor(value, theme));
+                    declarations.set(wrapBgColorVariableName(property), this.modifyColorVariable(value, VAR_TYPE_BG_COLOR, wrapBgColorVariableName, tryModifyBgColor, theme));
                 }
                 if (this.isVarType(property, VAR_TYPE_TEXT_COLOR)) {
-                    declarations.set(wrapTextColorVariableName(property), tryModifyTextColor(value, theme));
+                    declarations.set(wrapTextColorVariableName(property), this.modifyColorVariable(value, VAR_TYPE_TEXT_COLOR, wrapTextColorVariableName, tryModifyTextColor, theme));
                 }
                 if (this.isVarType(property, VAR_TYPE_BORDER_COLOR)) {
-                    declarations.set(wrapBorderColorVariableName(property), tryModifyBorderColor(value, theme));
+                    declarations.set(wrapBorderColorVariableName(property), this.modifyColorVariable(value, VAR_TYPE_BORDER_COLOR, wrapBorderColorVariableName, tryModifyBorderColor, theme));
                 }
                 this.subscribeForVarTypeChange(property, this.onRootVariableDefined);
             }
@@ -722,7 +729,7 @@ function replaceVariablesMatches(
 }
 
 function getVariableNameAndFallback(match: string) {
-    const commaIndex = match.indexOf(',');
+    const commaIndex = maskCSSStrings(match).indexOf(',');
     let name: string;
     let fallback: string;
     if (commaIndex >= 0) {

@@ -1,3 +1,5 @@
+import {logWarn} from '../utils/log';
+
 const hostsBreakingOnStylePosition = [
     'chat.google.com',
     'gogoprivate.com',
@@ -18,6 +20,14 @@ export function getStyleInjectionMode() {
 
 const stylesWaitingForBody = new Set<HTMLStyleElement | SVGStyleElement>();
 let bodyObserver: MutationObserver | null = null;
+
+function tryInsertRule(sheet: CSSStyleSheet, rule: string) {
+    try {
+        sheet.insertRule(rule, sheet.cssRules.length);
+    } catch (err) {
+        logWarn(err);
+    }
+}
 
 export function injectStyleAway(styleElement: HTMLStyleElement | SVGStyleElement) {
     if (!document.body) {
@@ -47,16 +57,16 @@ export function injectStyleAway(styleElement: HTMLStyleElement | SVGStyleElement
         containerObserver = new MutationObserver(() => {
             if (container?.nextElementSibling != null) {
                 // Prevent clearing style overrides after container move
-                (container.querySelectorAll('.darkreader--sync') as NodeListOf<HTMLStyleElement>).forEach((el) => {
-                    if (el.sheet!.cssRules.length > 0) {
-                        let cssText = '';
-                        for (const rule of el.sheet!.cssRules) {
-                            cssText += rule.cssText;
-                        }
-                        el.textContent = cssText;
+                const styles = Array.from(container.querySelectorAll<HTMLStyleElement>('.darkreader--sync'));
+                const stylesRules = styles.map((el) => Array.from(el.sheet?.cssRules ?? []).map((rule) => rule.cssText));
+                document.body.append(container);
+                styles.forEach((el, i) => {
+                    if (el.sheet?.cssRules.length === 0) {
+                        stylesRules[i].forEach((rule) => tryInsertRule(el.sheet!, rule));
+                    } else if (!el.sheet && stylesRules[i].length > 0) {
+                        el.textContent = stylesRules[i].join('');
                     }
                 });
-                document.body.append(container);
             }
         });
         containerObserver.observe(document.body, {childList: true});

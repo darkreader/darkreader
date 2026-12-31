@@ -101,8 +101,22 @@ function shouldBlockImage(url: string): boolean {
     }
 }
 
+function getReportedURL(url: string): string {
+    try {
+        const parsedURL = new URL(url);
+        parsedURL.username = '';
+        parsedURL.password = '';
+        return parsedURL.href.split('#')[0];
+    } catch (err) {
+        return url;
+    }
+}
+
 export function isImageBlocked(url: string): boolean {
-    return blockedImages.has(url.split('#')[0]) || (__FIREFOX_MV2__ && shouldBlockImage(url));
+    if (url.startsWith('data:')) {
+        return false;
+    }
+    return blockedImages.has(getReportedURL(url)) || (__FIREFOX_MV2__ && shouldBlockImage(url));
 }
 
 let canUseProxy = false;
@@ -139,21 +153,25 @@ async function canLoadImage(url: string): Promise<boolean> {
     return true;
 }
 
-const blockedImageChecks = new Map<string, Promise<boolean>>();
+const allowedImageChecks = new Map<string, Promise<boolean>>();
 
 async function tryLoadImage(url: string): Promise<boolean> {
-    if (!isImageBlocked(url)) {
-        await canLoadImage(url);
-        await new Promise((resolve) => setTimeout(resolve));
+    if (isImageBlocked(url)) {
+        return false;
     }
-    return isImageBlocked(url);
+    const loaded = await canLoadImage(url);
+    await new Promise((resolve) => setTimeout(resolve));
+    if (!loaded) {
+        allowedImageChecks.delete(url);
+    }
+    return loaded && !isImageBlocked(url);
 }
 
-export function checkImageBlocked(url: string): Promise<boolean> {
-    let check = blockedImageChecks.get(url);
+export function checkImageAllowed(url: string): Promise<boolean> {
+    let check = allowedImageChecks.get(url);
     if (!check) {
         check = tryLoadImage(url);
-        blockedImageChecks.set(url, check);
+        allowedImageChecks.set(url, check);
     }
     return check;
 }
@@ -245,12 +263,9 @@ export async function bgFetch(request: FetchRequest): Promise<string> {
     const parsedURL = new URL(request.url);
     const isImage = request.responseType === 'data-url';
     if (shouldIgnoreCors(parsedURL)) {
-        if (__FIREFOX_MV2__ && isImage) {
-            await checkImageBlocked(request.url);
-        }
         throw new Error('Cross-origin limit reached');
     }
-    if (isImage && !(await canLoadImage(request.url))) {
+    if (isImage && !(await (__FIREFOX_MV2__ ? checkImageAllowed(request.url) : canLoadImage(request.url)))) {
         await new Promise((resolve) => setTimeout(resolve));
         countImageFailure(request);
         throw new Error(`Image loading blocked ${request.url}`);

@@ -5,9 +5,11 @@ import {createAsyncTasksQueue} from '../../utils/throttle';
 import {iterateCSSRules, iterateCSSDeclarations, isMediaRule, isLayerRule, isContainerRule, isStyleRule} from './css-rules';
 import {themeCacheKeys} from './modify-colors';
 import type {ModifiableCSSDeclaration, ModifiableCSSRule} from './modify-css';
-import {getModifiableCSSDeclaration} from './modify-css';
+import {getModifiableCSSDeclaration, guardImageDeclaration} from './modify-css';
 import {variablesStore} from './variables';
 import type {CSSVariableModifier} from './variables';
+
+declare const __FIREFOX_MV2__: boolean;
 
 function getThemeKey(theme: Theme) {
     let resultKey = '';
@@ -20,6 +22,7 @@ function getThemeKey(theme: Theme) {
 const asyncQueue = createAsyncTasksQueue();
 
 const specialCSSChars = /[;{}]/;
+const plainPropertyRegex = /^[\w\-]+$/;
 
 interface ModifySheetOptions {
     sourceCSSRules: CSSRuleList | CSSRule[];
@@ -28,6 +31,7 @@ interface ModifySheetOptions {
     force: boolean;
     prepareSheet: () => CSSBuilder;
     isAsyncCancelled: () => boolean;
+    isSheetPrivileged?: () => boolean;
 }
 
 interface StyleSheetModifier {
@@ -92,7 +96,7 @@ export function createStyleSheetModifier(): StyleSheetModifier {
 
     function modifySheet(options: ModifySheetOptions) {
         const rules = options.sourceCSSRules;
-        const {theme, ignoreImageAnalysis, force, prepareSheet, isAsyncCancelled} = options;
+        const {theme, ignoreImageAnalysis, force, prepareSheet, isAsyncCancelled, isSheetPrivileged} = options;
 
         let rulesChanged = (rulesModCache.size === 0);
         const notFoundCacheKeys = new Set(rulesModCache.keys());
@@ -139,7 +143,7 @@ export function createStyleSheetModifier(): StyleSheetModifier {
             let modRule: ModifiableCSSRule | null = null;
             if (modDecs.length > 0) {
                 const parentRule = rule.parentRule!;
-                modRule = {selector: rule.selectorText, declarations: modDecs, parentRule};
+                modRule = {selector: rule.selectorText, declarations: modDecs, parentRule, sourceRule: rule};
                 modRules.push(modRule);
             }
             rulesModCache.set(key, modRule!);
@@ -208,7 +212,7 @@ export function createStyleSheetModifier(): StyleSheetModifier {
                 const {property, value, important} = dec;
                 if (value) {
                     const text = `${property}: ${value}`;
-                    if (specialCSSChars.test(text)) {
+                    if (!plainPropertyRegex.test(property) || specialCSSChars.test(text)) {
                         shouldEscape = true;
                         break;
                     }
@@ -266,7 +270,10 @@ export function createStyleSheetModifier(): StyleSheetModifier {
         varTypeChangeCleaners.forEach((clear) => clear());
         varTypeChangeCleaners.clear();
 
-        modRules.filter((r) => r).forEach(({selector, declarations, parentRule}) => {
+        const sheet = prepareSheet();
+        const shouldGuardImages = __FIREFOX_MV2__ && isSheetPrivileged?.();
+
+        modRules.filter((r) => r).forEach(({selector, declarations, parentRule, sourceRule}) => {
             const group = getGroup(parentRule);
             const readyStyleRule: ReadyStyleRule = {selector, declarations: [], isGroup: false};
             const readyDeclarations = readyStyleRule.declarations;
@@ -328,22 +335,27 @@ export function createStyleSheetModifier(): StyleSheetModifier {
             }
 
             declarations.forEach(({property, value, important, sourceValue}) => {
-                if (typeof value === 'function') {
-                    const modified = value(theme);
-                    if (modified instanceof Promise) {
-                        handleAsyncDeclaration(property, modified, important, sourceValue);
-                    } else if (property.startsWith('--')) {
-                        handleVarDeclarations(property, modified as any, important, sourceValue);
-                    } else {
-                        readyDeclarations.push({property, value: modified as string, important, sourceValue});
+                const result = typeof value === 'function' ? value(theme) : value;
+                if (typeof value === 'function' && property.startsWith('--') && !(result instanceof Promise)) {
+                    handleVarDeclarations(property, result as ReturnType<CSSVariableModifier>, important, sourceValue);
+                    return;
+                }
+                let modified = result as string | Promise<string | null>;
+                if (shouldGuardImages && modified) {
+                    const guarded = guardImageDeclaration(property, modified, sourceValue, sourceRule);
+                    if (!guarded) {
+                        return;
                     }
+                    property = guarded.property;
+                    modified = guarded.value;
+                }
+                if (modified instanceof Promise) {
+                    handleAsyncDeclaration(property, modified, important, sourceValue);
                 } else {
-                    readyDeclarations.push({property, value, important, sourceValue});
+                    readyDeclarations.push({property, value: modified, important, sourceValue});
                 }
             });
         });
-
-        const sheet = prepareSheet();
 
         function buildStyleSheet() {
             function createTarget(group: ReadyGroup, parent: CSSBuilder): CSSBuilder {

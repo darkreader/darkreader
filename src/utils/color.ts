@@ -25,7 +25,7 @@ export function parseColorWithCache($color: string): RGBA | null {
     if (rgbaParseCache.has(key)) {
         return rgbaParseCache.get(key)!;
     }
-    if ($color.includes('calc(')) {
+    if ($color.includes('calc(') && !nonColorRegex.test($color)) {
         $color = lowerCalcExpression($color);
     }
     const color = parse($color);
@@ -147,6 +147,8 @@ const rgbMatch = /^rgba?\([^\(\)]+\)$/;
 const hslMatch = /^hsla?\([^\(\)]+\)$/;
 const hexMatch = /^#[0-9a-f]+$/i;
 
+const nonColorRegex = /["'\\{};]|url\(/i;
+
 const supportedColorFuncs = [
     'color',
     'color-mix',
@@ -159,6 +161,9 @@ const supportedColorFuncs = [
 
 export function parse($color: string): RGBA | null {
     const c = $color.trim().toLowerCase();
+    if (nonColorRegex.test(c)) {
+        return null;
+    }
     if (c.includes('(from ')) {
         if (c.indexOf('(from') !== c.lastIndexOf('(from')) {
             return null;

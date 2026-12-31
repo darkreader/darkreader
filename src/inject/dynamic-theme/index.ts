@@ -16,7 +16,7 @@ import type {AdoptedStyleSheetManager} from './adopted-style-manger';
 import {createAdoptedStyleSheetOverride, canHaveAdoptedStyleSheets} from './adopted-style-manger';
 import {combineFixes, findRelevantFix} from './fixes';
 import {getStyleInjectionMode, injectStyleAway, removeStyleContainer} from './injection';
-import {overrideInlineStyle, getInlineOverrideStyle, watchForInlineStyles, stopWatchingForInlineStyles, INLINE_STYLE_SELECTOR} from './inline-style';
+import {overrideInlineStyle, getInlineImageRules, getInlineOverrideStyle, watchForInlineStyles, stopWatchingForInlineStyles, INLINE_STYLE_SELECTOR} from './inline-style';
 import {changeMetaThemeColorWhenAvailable, restoreMetaThemeColor} from './meta-theme-color';
 import {modifyBackgroundColor, modifyBorderColor, modifyForegroundColor} from './modify-colors';
 import {getModifiedUserAgentStyle, getModifiedFallbackStyle, cleanModificationCache, getSelectionColor, setFilterSelectorHandler} from './modify-css';
@@ -35,6 +35,7 @@ import {createExtendedStaticStyleInjector, removeExtendedFallback, removeExtende
 
 declare const __TEST__: boolean;
 declare const __CHROMIUM_MV3__: boolean;
+declare const __FIREFOX_MV2__: boolean;
 declare const __PLUS__: boolean;
 const INSTANCE_ID = generateUID();
 const styleManagers = new Map<StyleElement, StyleManager>();
@@ -276,6 +277,29 @@ function getInversionStyleValue(): string {
     return rules.join('\n');
 }
 
+function createInlineImageStyle() {
+    const inlineStyle = document.querySelector('.darkreader--inline');
+    if (!inlineStyle?.parentNode) {
+        return;
+    }
+    document.querySelector('.darkreader--inline-image')?.remove();
+    const style = document.createElement('style');
+    style.classList.add('darkreader');
+    style.classList.add('darkreader--inline-image');
+    style.media = 'screen';
+    const insertRules = () => {
+        const {sheet} = style;
+        if (sheet && sheet.cssRules.length === 0) {
+            getInlineImageRules().forEach((rule) => sheet.insertRule(rule));
+        }
+    };
+    inlineStyle.parentNode.insertBefore(style, inlineStyle.nextSibling);
+    insertRules();
+    if (getStyleInjectionMode() === 'next') {
+        setupNodePositionWatcher(style, 'inline-image', insertRules);
+    }
+}
+
 function createStaticStyleOverrides() {
     if (!staticStyleInjector) {
         staticStyleInjector = createStaticStyleInjector();
@@ -296,6 +320,9 @@ function createStaticStyleOverrides() {
     staticStyleInjector.inject('text', theme!.useFont || theme!.textStroke > 0 ? createTextStyle(theme!) : '', 'beginning');
     staticStyleInjector.inject('invert', getInversionStyleValue(), 'beginning');
     staticStyleInjector.inject('inline', getInlineOverrideStyle(), 'beginning');
+    if (__FIREFOX_MV2__) {
+        createInlineImageStyle();
+    }
 
     const selectionColors = theme?.selectionColor ? getSelectionColor(theme) : null;
     const neutralBackgroundColor = modifyBackgroundColor(parseColorWithCache('#ffffff')!, theme!);

@@ -9,7 +9,7 @@ import {readCSSFetchCache, writeCSSFetchCache} from '../cache';
 import {watchForNodePosition, removeNode, iterateShadowHosts, addReadyStateCompleteListener} from '../utils/dom';
 import {logInfo, logWarn} from '../utils/log';
 
-import {replaceCSSRelativeURLsWithAbsolute, replaceCSSFontFace, getCSSURLValue, getCSSImports, getCSSURLs, getCSSBaseBath, ignoredMedia} from './css-rules';
+import {replaceCSSRelativeURLsWithAbsolute, getCSSURLValue, getCSSImports, getCSSURLs, getCSSBaseBath, ignoredMedia} from './css-rules';
 import {getStyleInjectionMode, injectStyleAway} from './injection';
 import {bgFetch, readBgCache} from './network';
 import {createStyleSheetModifier} from './stylesheet-modifier';
@@ -155,6 +155,7 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
     const isAsyncCancelled = () => cancelAsyncOperations;
 
     const sheetModifier = createStyleSheetModifier();
+    let isSyncStylePrivileged = Boolean(syncStyle);
 
     const observer = new MutationObserver((mutations) => {
         if (mutations.some((m) => m.type === 'characterData') && containsCSSImport()) {
@@ -332,17 +333,18 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
                 return null;
             }
 
+            const sheetURL = element.sheet?.href || element.href;
             if (cssRules && element.integrity) {
                 cssText = Array.from(cssRules).map((rule) => rule.cssText).join('\n');
             } else {
                 try {
-                    cssText = await loadText(element.href, isLoaded);
+                    cssText = await loadText(sheetURL, isLoaded);
                 } catch (err) {
                     logWarn(err);
                     cssText = '';
                 }
             }
-            cssBasePath = getCSSBaseBath(element.href);
+            cssBasePath = getCSSBaseBath(sheetURL);
             if (cancelAsyncOperations) {
                 return null;
             }
@@ -446,6 +448,7 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
 
             if (!syncStyle) {
                 createSyncStyle();
+                isSyncStylePrivileged = false;
             }
 
             syncStylePositionWatcher && syncStylePositionWatcher.stop();
@@ -458,6 +461,7 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
             // is initially set to an empty string.
             if (syncStyle!.sheet == null) {
                 syncStyle!.textContent = '';
+                isSyncStylePrivileged = true;
             }
 
             const sheet = syncStyle!.sheet;
@@ -486,6 +490,7 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
                 ignoreImageAnalysis,
                 force,
                 isAsyncCancelled,
+                isSheetPrivileged: () => isSyncStylePrivileged,
             });
             isOverrideEmpty = __PLUS__ ? false : (!syncStyle!.sheet || syncStyle!.sheet!.cssRules.length === 0);
             if (sheetModifier.shouldRebuildStyle()) {
@@ -624,7 +629,7 @@ async function linkLoading(link: HTMLLinkElement, loadingId: number) {
     });
 }
 
-const importStringRegex = new RegExp(`^@import\\s*(${cssStringRegex.source})`, 'i');
+const importStringRegex = new RegExp(`^@import(?:\\s|/\\*\\*/)*(${cssStringRegex.source})`, 'i');
 const importSourceRegex = new RegExp(`${cssStringRegex.source}|url\\((?:\\\\[\\s\\S]|[^)\\\\])*\\)`, 'gi');
 
 function getCSSImportURL(importDeclaration: string) {
@@ -769,7 +774,5 @@ async function replaceCSSImports(
         prev = match;
     }
 
-    cssText = replaceCSSFontFace(cssText).trim();
-
-    return cssText;
+    return cssText.trim();
 }

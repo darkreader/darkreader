@@ -14,6 +14,7 @@ import {getModifiableCSSDeclaration} from './modify-css';
 import type {CSSVariableModifier, ModifiedVarDeclaration} from './variables';
 import {variablesStore} from './variables';
 
+declare const __FIREFOX_MV2__: boolean;
 declare const __PLUS__: boolean;
 
 interface Overrides {
@@ -134,7 +135,10 @@ export const INLINE_STYLE_SELECTOR = INLINE_STYLE_ATTRS.map((attr) => `[${attr}]
 
 export function getInlineOverrideStyle(): string {
     const allOverrides = overridesList.concat(Object.values(shorthandOverrides));
-    return allOverrides.map(({dataAttr, customProp, cssProp}) => {
+    return allOverrides.filter(({cssProp}) => !(__FIREFOX_MV2__ && cssProp === 'background-image')).map(({dataAttr, customProp, cssProp}) => {
+        if (__FIREFOX_MV2__ && cssProp === 'background') {
+            cssProp = 'background-color';
+        }
         return [
             `[${dataAttr}] {`,
             `  ${cssProp}: var(${customProp}) !important;`,
@@ -145,6 +149,12 @@ export function getInlineOverrideStyle(): string {
         '    filter: invert(100%) hue-rotate(180deg);',
         '}',
     ]).join('\n');
+}
+
+export function getInlineImageRules(): string[] {
+    return [overrides['background-image'], shorthandOverrides['background']].map(({dataAttr, customProp, cssProp}) => {
+        return `[${dataAttr}] { ${cssProp}: var(${customProp}) !important; }`;
+    });
 }
 
 function getInlineStyleElements(root: Node) {

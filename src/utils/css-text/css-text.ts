@@ -1,18 +1,23 @@
 const newLine = '\\r\\n|[\\n\\r\\f]';
 const whitespace = '[ \\t\\n\\r\\f]';
 
-export const cssStringRegex = /"[^"\\\n\r\f]*(?:\\(?:\r\n|[\s\S])[^"\\\n\r\f]*)*"|'[^'\\\n\r\f]*(?:\\(?:\r\n|[\s\S])[^'\\\n\r\f]*)*'/;
+const stringEscape = `\\\\(?:[0-9a-fA-F]{1,6}(?:${newLine})|\\r\\n|[\\s\\S])`;
+
+export const cssStringRegex = new RegExp(['"', "'"]
+    .map((quote) => `${quote}[^${quote}\\\\\\n\\r\\f]*(?:${stringEscape}[^${quote}\\\\\\n\\r\\f]*)*${quote}`)
+    .join('|'));
 
 const stringOrUnclosedString = cssStringRegex.source.replace(/(["'])(?=\||$)/g, '$1?');
 
-const urlKeyword = [['u', '[57]5'], ['r', '[57]2'], ['l', '[46][cC]']]
+export const cssURLKeyword = [['u', '[57]5'], ['r', '[57]2'], ['l', '[46][cC]']]
     .map(([char, code]) => `(?:\\\\?[${char}${char.toUpperCase()}]|\\\\0{0,4}${code}(?:\\r\\n|${whitespace})?)`)
     .join('');
-const unquotedURL = `${urlKeyword}\\((?!${whitespace}*["'])[^)\\\\]*(?:\\\\[\\s\\S][^)\\\\]*)*\\)?`;
+const unquotedURLRest = `(?!${whitespace}*["'])[^)\\\\]*(?:\\\\[\\s\\S][^)\\\\]*)*\\)?`;
 
-const escapedChar = `\\\\(?:[0-9a-fA-F]{1,6}(?:\\r\\n|${whitespace})?|[\\s\\S])`;
+const comment = '/\\*[\\s\\S]*?(?:\\*/|$)';
+const escapedChar = `\\\\(?:[0-9a-fA-F]{1,6}(?:\\r\\n|${whitespace})?|[^\\n\\r\\f])`;
 
-const urlStartRegex = new RegExp(`^${urlKeyword}\\(`);
+const urlStartRegex = new RegExp(`^${cssURLKeyword}\\(`);
 const nameEndRegex = /[\w\-#@]|[\u0080-\uffff]/;
 
 interface CSSMatch {
@@ -25,24 +30,41 @@ interface CSSPart extends CSSMatch {
 }
 
 function createCSSPartsMatcher(regex: RegExp): (cssText: string) => CSSPart[] {
-    const source = `${stringOrUnclosedString}|(${regex.source})|(${unquotedURL})|(${escapedChar})`;
+    const source = `${stringOrUnclosedString}|(${regex.source})|(${cssURLKeyword}\\()|(${escapedChar})|(${comment}|<!--)`;
     const partsRegex = new RegExp(source, regex.flags);
+    const urlRestRegex = new RegExp(unquotedURLRest, 'y');
     return (cssText) => {
         const parts: CSSPart[] = [];
         let escapeEnd = -1;
+        let separatorEnd = -1;
         let m: RegExpExecArray | null;
         partsRegex.lastIndex = 0;
         while ((m = partsRegex.exec(cssText))) {
-            const [text, match, , escaped] = m;
+            const [text, match, urlStart, escaped, separator] = m;
             const offset = m.index;
             if (escaped) {
                 escapeEnd = partsRegex.lastIndex;
                 continue;
             }
-            const isNamePart = offset === escapeEnd || nameEndRegex.test(cssText.charAt(offset - 1));
-            if (isNamePart && urlStartRegex.test(text)) {
-                // Other function, like `my-url(...)`
-                partsRegex.lastIndex = offset + text.indexOf('(') + 1;
+            if (separator) {
+                separatorEnd = partsRegex.lastIndex;
+                continue;
+            }
+            if (urlStart || (match && urlStartRegex.test(text))) {
+                const prevChar = cssText.charAt(offset - 1);
+                const isNamePart = offset === escapeEnd || (offset !== separatorEnd && (nameEndRegex.test(prevChar) || prevChar === '\0'));
+                if (isNamePart) {
+                    // Other function, like `my-url(...)`
+                    partsRegex.lastIndex = offset + text.indexOf('(') + 1;
+                    continue;
+                }
+            }
+            if (urlStart) {
+                urlRestRegex.lastIndex = partsRegex.lastIndex;
+                if (urlRestRegex.test(cssText)) {
+                    partsRegex.lastIndex = urlRestRegex.lastIndex;
+                    parts.push({text: cssText.substring(offset, urlRestRegex.lastIndex), offset, isMatch: false});
+                }
                 continue;
             }
             parts.push({text, offset, isMatch: Boolean(match)});
@@ -74,18 +96,25 @@ export function createCSSReplacer(regex: RegExp): (cssText: string, replacer: (m
     return (cssText, replacer) => replaceParts(cssText, match(cssText), ({text}) => replacer(text));
 }
 
-const matchCSSComments = createCSSMatcher(/\/\*[\s\S]*?(?:\*\/|$)/g);
+const matchCSSComments = createCSSMatcher(new RegExp(`(?:${comment})+`, 'g'));
 const tokenStartRegex = /[\w\-*(\\]|[\u0080-\uffff]/;
-const tokenEndRegex = /[\w\-#@\/\\]|[\u0080-\uffff]/;
+const tokenEndRegex = /(?:[\w\-#@\/\\]|[\u0080-\uffff]|\\[\s\S])$/;
+const hexEscapeEndRegex = /\\[0-9a-f]{1,6}$/i;
+const commentTagPartRegex = /^(?:<!|!-|->)$/;
+const MAX_ESCAPE_LENGTH = 7;
 
 function getTokenSeparator(textBefore: string, charAfter: string): string {
-    const isTokenBefore = tokenEndRegex.test(textBefore.slice(-1)) || textBefore.slice(-2, -1) === '\\';
-    return isTokenBefore && tokenStartRegex.test(charAfter) ? '/**/' : '';
+    const shouldSeparate = (
+        (tokenEndRegex.test(textBefore) && tokenStartRegex.test(charAfter)) ||
+        (hexEscapeEndRegex.test(textBefore) && /\s/.test(charAfter)) ||
+        commentTagPartRegex.test(textBefore.slice(-1) + charAfter)
+    );
+    return shouldSeparate ? '/**/' : '';
 }
 
 export function removeCSSComments(cssText: string): string {
     return replaceParts(cssText, matchCSSComments(cssText), ({text, offset}) => {
-        return getTokenSeparator(cssText.substring(offset - 2, offset), cssText.charAt(offset + text.length));
+        return getTokenSeparator(cssText.substring(offset - MAX_ESCAPE_LENGTH, offset), cssText.charAt(offset + text.length));
     });
 }
 
@@ -93,7 +122,7 @@ export function joinCSSTokens(parts: string[]): string {
     let result = '';
     parts.forEach((part) => {
         if (part) {
-            const separator = result.endsWith('\\') ? '/**/' : getTokenSeparator(result.slice(-2), part[0]);
+            const separator = result.endsWith('\\') ? '/**/' : getTokenSeparator(result.slice(-MAX_ESCAPE_LENGTH), part[0]);
             result += separator + part;
         }
     });
@@ -108,7 +137,31 @@ export function maskCSSStrings(cssText: string): string {
         return cssText;
     }
     return replaceParts(cssText, matchNothing(cssText), ({text}) => '_'.repeat(text.length))
-        .replace(/\\[\s\S]/g, '__');
+        .replace(/\\[^\n\r\f]/g, '__');
+}
+
+export function getCSSAtRuleRange(maskedText: string, start: number): {end: number; hasBlock: boolean} {
+    const closing: string[] = [];
+    const tokenRegex = /[;{}()[\]]/g;
+    tokenRegex.lastIndex = start;
+    let hasBlock = false;
+    let m: RegExpExecArray | null;
+    while ((m = tokenRegex.exec(maskedText))) {
+        const [char] = m;
+        if (closing.length === 0 && char === ';') {
+            return {end: tokenRegex.lastIndex, hasBlock};
+        }
+        if (char === '{' || char === '(' || char === '[') {
+            hasBlock ||= closing.length === 0 && char === '{';
+            closing.push(char === '{' ? '}' : char === '(' ? ')' : ']');
+        } else if (char === closing[closing.length - 1]) {
+            closing.pop();
+            if (closing.length === 0 && char === '}') {
+                return {end: tokenRegex.lastIndex, hasBlock};
+            }
+        }
+    }
+    return {end: maskedText.length, hasBlock};
 }
 
 const escapeRegex = new RegExp(`\\\\(?:([0-9a-f]{1,6})(?:\\r\\n|${whitespace})?|(${newLine})|([\\s\\S]))`, 'gi');

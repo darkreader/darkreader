@@ -69,7 +69,7 @@ function isReachable(url: URL): Promise<boolean> {
     return result;
 }
 
-function waitForElementLoad(element: SVGImageElement | HTMLLinkElement, startLoading: () => void): Promise<boolean> {
+function waitForElementLoad(element: HTMLImageElement | SVGImageElement | HTMLLinkElement, startLoading: () => void): Promise<boolean> {
     return new Promise((resolve) => {
         const done = (loaded: boolean) => {
             clearTimeout(timeout);
@@ -122,22 +122,13 @@ export function isImageBlocked(url: string): boolean {
 let canUseProxy = false;
 document.addEventListener('__darkreader__inlineScriptsAllowed', () => canUseProxy = true, {once: true});
 
-function canPageLoadImage(url: string): Promise<boolean> {
-    return new Promise((resolve) => {
-        const done = (loaded: boolean) => {
-            clearTimeout(timeout);
-            document.removeEventListener('__darkreader__imageCheckResponse', onResponse);
-            resolve(loaded);
-        };
-        const onResponse = ((e: CustomEvent) => {
-            if (e.detail?.url === url) {
-                done(e.detail.loaded === true);
-            }
-        }) as EventListener;
-        const timeout = setTimeout(() => done(false), REACH_TIMEOUT);
-        document.addEventListener('__darkreader__imageCheckResponse', onResponse);
-        document.dispatchEvent(new CustomEvent('__darkreader__imageCheckRequest', {detail: {url}}));
+async function canPageLoadImage(url: string): Promise<boolean> {
+    const image = new Image();
+    image.dataset.url = url;
+    const loaded = await waitForElementLoad(image, () => {
+        document.dispatchEvent(new MouseEvent('__darkreader__imageCheckRequest', {relatedTarget: image}));
     });
+    return loaded && image.naturalWidth > 0 && image.currentSrc === new URL(url).href;
 }
 
 async function canLoadImage(url: string): Promise<boolean> {
@@ -256,9 +247,18 @@ async function fetchContent(request: FetchRequest): Promise<string> {
     }
 }
 
+function getPluginFetch(): ((request: FetchRequest) => Promise<string>) | null {
+    if (!Object.prototype.hasOwnProperty.call(window, 'DarkReader')) {
+        return null;
+    }
+    const plugins = (window as any).DarkReader?.Plugins;
+    return plugins?.fetch ? (request) => plugins.fetch(request) : null;
+}
+
 export async function bgFetch(request: FetchRequest): Promise<string> {
-    if ((window as any).DarkReader?.Plugins?.fetch) {
-        return (window as any).DarkReader.Plugins.fetch(request);
+    const pluginFetch = getPluginFetch();
+    if (pluginFetch) {
+        return pluginFetch(request);
     }
     const parsedURL = new URL(request.url);
     const isImage = request.responseType === 'data-url';

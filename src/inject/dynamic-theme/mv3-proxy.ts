@@ -1,6 +1,6 @@
 import {logInfo} from '../utils/log';
 
-import {injectProxy} from './stylesheet-proxy';
+import {handleLayoutRequests, injectProxy} from './stylesheet-proxy';
 
 document.currentScript && document.currentScript.remove();
 
@@ -40,7 +40,7 @@ function dedicatedPath() {
     document.addEventListener(EVENT_CLEAN_UP, cleanUpReceiver);
 }
 
-document.addEventListener('__darkreader__calculateLayout', () => document.documentElement?.offsetHeight);
+handleLayoutRequests();
 
 function inject() {
     if (document.documentElement.dataset[key] !== undefined) {

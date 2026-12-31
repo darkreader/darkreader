@@ -121,9 +121,6 @@ export function isImageBlocked(url: string): boolean {
     return blockedImages.has(getReportedURL(url)) || (__FIREFOX_MV2__ && shouldBlockImage(url));
 }
 
-let canUseProxy = false;
-document.addEventListener('__darkreader__inlineScriptsAllowed', () => canUseProxy = true, {once: true});
-
 async function canPageLoadImage(url: string): Promise<boolean> {
     const image = new Image();
     image.dataset.url = url;
@@ -131,6 +128,9 @@ async function canPageLoadImage(url: string): Promise<boolean> {
         document.dispatchEvent(new MouseEvent('__darkreader__imageCheckRequest', {relatedTarget: image}));
         return image.hasAttribute('src');
     });
+    if (!image.hasAttribute('src')) {
+        throw new Error(`Unable to check image ${url}`);
+    }
     return loaded && image.naturalWidth > 0 && image.currentSrc === new URL(url).href;
 }
 
@@ -141,7 +141,7 @@ async function canLoadImage(url: string): Promise<boolean> {
             image.setAttribute('href', url);
         });
     }
-    if (__CHROMIUM_MV3__ || (__CHROMIUM_MV2__ && canUseProxy)) {
+    if (__CHROMIUM_MV2__ || __CHROMIUM_MV3__) {
         return await canPageLoadImage(url);
     }
     return true;

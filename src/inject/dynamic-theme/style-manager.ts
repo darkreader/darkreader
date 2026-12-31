@@ -6,7 +6,7 @@ import {isShadowDomSupported, isSafari, isFirefox} from '../../utils/platform';
 import {getParenthesesRange} from '../../utils/text';
 import {getAbsoluteURL, isRelativeHrefOnAbsolutePath} from '../../utils/url';
 import {readCSSFetchCache, writeCSSFetchCache} from '../cache';
-import {watchForNodePosition, removeNode, iterateShadowHosts, addReadyStateCompleteListener} from '../utils/dom';
+import {watchForNodePosition, removeNode, iterateShadowHosts, addReadyStateCompleteListener, areListenersAlive} from '../utils/dom';
 import {logInfo, logWarn} from '../utils/log';
 
 import {replaceCSSRelativeURLsWithAbsolute, getCSSURLValue, getCSSImports, getCSSURLs, getCSSBaseBath, ignoredMedia, isImportRule} from './css-rules';
@@ -674,13 +674,9 @@ function throwIfBlocked(url: string) {
 }
 
 const wasInjectedEarly = !document.head;
-let areReportsReceived = false;
-document.addEventListener('__darkreader__cspReportsCheck', () => areReportsReceived = true);
 
 function canTrustReports() {
-    areReportsReceived = false;
-    document.dispatchEvent(new CustomEvent('__darkreader__cspReportsCheck'));
-    return wasInjectedEarly && areReportsReceived;
+    return wasInjectedEarly && areListenersAlive();
 }
 
 function hasLoadedImport(sheet: CSSStyleSheet | null, url: string): boolean {

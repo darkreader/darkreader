@@ -2,7 +2,7 @@ import type {DetectorHint} from '../definitions';
 import {getSRGBLightness, parseColorWithCache} from '../utils/color';
 import {isSystemDarkModeEnabled} from '../utils/media-query';
 
-import {calculateLayout} from './utils/dom';
+import {calculateLayout} from './utils/layout';
 
 const COLOR_SCHEME_META_SELECTOR = 'meta[name="color-scheme"]';
 
@@ -122,6 +122,11 @@ function runCheck(callback: (hasDarkTheme: boolean) => void) {
         return;
     }
 
+    if (!calculateLayout()) {
+        callback(false);
+        return;
+    }
+
     const drSheets = Array.from(document.styleSheets).filter((s) => (s.ownerNode as HTMLElement)?.classList.contains('darkreader'))
         .concat(
             Array.isArray(document.adoptedStyleSheets) ? Array.from(document.adoptedStyleSheets).filter(
@@ -130,8 +135,7 @@ function runCheck(callback: (hasDarkTheme: boolean) => void) {
         );
     drSheets.forEach((sheet) => sheet.disabled = true);
 
-    calculateLayout();
-    const darkThemeDetected = hasBuiltInDarkTheme();
+    const darkThemeDetected = calculateLayout() && hasBuiltInDarkTheme();
 
     drSheets.forEach((sheet) => sheet.disabled = false);
     callback(darkThemeDetected);
@@ -161,11 +165,9 @@ function canCheckForStyle() {
     if (document.body && getDeclaredDarkTheme() != null) {
         return true;
     }
-    if (document.body) {
-        calculateLayout();
-    }
     if (!(
         document.body &&
+        calculateLayout() &&
         document.body.scrollHeight >= 32 &&
         document.body.clientHeight >= 32 &&
         document.body.childElementCount > 0 &&

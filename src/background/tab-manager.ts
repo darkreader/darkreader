@@ -66,7 +66,10 @@ function getURLOrigin(url: string | undefined): string {
 }
 
 function getSenderOrigin(sender: chrome.runtime.MessageSender): string {
-    if (sender.origin && sender.origin !== 'null') {
+    if (sender.origin === 'null') {
+        return `null ${getURLOrigin(sender.url)} ${getURLOrigin(sender.tab?.url)}`;
+    }
+    if (sender.origin) {
         return sender.origin;
     }
     return getURLOrigin(sender.url);

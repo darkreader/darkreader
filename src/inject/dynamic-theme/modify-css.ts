@@ -55,7 +55,7 @@ function canFilterImage(url: string): boolean {
         return true;
     }
     try {
-        return new URL(url).origin === location.origin;
+        return new URL(url).origin === self.origin;
     } catch {
         return false;
     }
@@ -569,7 +569,7 @@ export function getBgImageModifier(
                             imageDetailsCache.set(url, imageDetails);
                             if (!url.startsWith('data:')) {
                                 const parsedURL = new URL(url);
-                                if (parsedURL.origin === location.origin) {
+                                if (parsedURL.origin === self.origin) {
                                     writeImageDetailsCache(url, imageDetails);
                                 }
                             }

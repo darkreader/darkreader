@@ -385,3 +385,21 @@ export function injectProxy(enableStyleSheetsProxy: boolean, enableCustomElement
         });
     });
 }
+
+export function handleLayoutRequests(): void {
+    const {apply} = Reflect;
+    const {preventDefault, stopImmediatePropagation, composedPath} = Event.prototype;
+    const {getBoundingClientRect} = Element.prototype;
+    const getClientHeight = Object.getOwnPropertyDescriptor(Element.prototype, 'clientHeight')!.get!;
+    const getDocumentElement = Object.getOwnPropertyDescriptor(Document.prototype, 'documentElement')!.get!;
+    const doc = document;
+
+    window.addEventListener('__darkreader__calculateLayout', (e) => {
+        apply(stopImmediatePropagation, e, []);
+        const root = apply(getDocumentElement, doc, []);
+        const target = apply(composedPath, e, [])[0];
+        root && apply(getClientHeight, root, []);
+        target !== doc && apply(getBoundingClientRect, target, []);
+        apply(preventDefault, e, []);
+    }, true);
+}

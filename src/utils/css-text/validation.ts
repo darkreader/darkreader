@@ -20,17 +20,27 @@ function canLoadExternalResource(text: string): boolean {
     return externalLoadingRegex.test(unescapeCSS(text));
 }
 
+function hasUnclosedURL(text: string): boolean {
+    const withoutEscapedParens = text.replace(/\\(?:0{0,4}29\s?|\))/g, '');
+    const unescaped = unescapeCSS(withoutEscapedParens).toLowerCase();
+    return unescaped.lastIndexOf('url(') > unescaped.lastIndexOf(')');
+}
+
+function shouldCommentOut(text: string): boolean {
+    return canLoadExternalResource(text) || hasUnclosedURL(text);
+}
+
 function commentOutDeclarations(declarations: ParsedDeclaration[]) {
     declarations.forEach((declaration) => {
         const {property, value} = declaration;
-        declaration.isCommentedOut = canLoadExternalResource(`${property}: ${value}`);
+        declaration.isCommentedOut = shouldCommentOut(`${property}: ${value}`);
     });
 }
 
 function commentOutRules(rules: ParsedCSS) {
     rules.forEach((rule: ParsedAtRule | ParsedStyleRule) => {
         const key = isParsedStyleRule(rule) ? rule.selectors.join(', ') : `${rule.type} ${rule.query}`;
-        rule.isCommentedOut = canLoadExternalResource(key);
+        rule.isCommentedOut = shouldCommentOut(key);
         if (!rule.isCommentedOut) {
             rule.declarations && commentOutDeclarations(rule.declarations);
             rule.rules && commentOutRules(rule.rules);

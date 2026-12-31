@@ -40,6 +40,12 @@ export function canInjectScript(url: string | null | undefined): boolean {
     );
 }
 
+const MAX_SPLIT_COUNT = 32;
+
+function isValidSplitCount(count: any) {
+    return typeof count === 'number' && Number.isInteger(count) && count > 0 && count <= MAX_SPLIT_COUNT;
+}
+
 export async function readSyncStorage<T extends {[key: string]: any}>(defaults: T): Promise<T | null> {
     return new Promise<T | null>((resolve) => {
         chrome.storage.sync.get(null, (sync: any) => {
@@ -60,6 +66,11 @@ export async function readSyncStorage<T extends {[key: string]: any}>(defaults: 
                 const metaKeysCount = sync[key].__meta_split_count;
                 if (!metaKeysCount) {
                     continue;
+                }
+                if (!isValidSplitCount(metaKeysCount)) {
+                    console.error(`sync[${key}]: Wrong number of record parts`);
+                    resolve(null);
+                    return;
                 }
                 syncRecordPartCounts.set(key, metaKeysCount);
 
@@ -94,6 +105,14 @@ export async function readLocalStorage<T extends {[key: string]: any}>(defaults:
                 console.error(chrome.runtime.lastError.message);
                 resolve(defaults);
                 return;
+            }
+
+            for (const key in defaults) {
+                const count = local[key]?.__meta_split_count;
+                if (count && !isValidSplitCount(count)) {
+                    console.error(`${key}: Wrong number of record parts in local storage`);
+                    local[key] = defaults[key];
+                }
             }
 
             // Recover failed records

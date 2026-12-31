@@ -34,7 +34,7 @@ export function createTextStyle(config: Theme): string {
     const lines: string[] = [];
     lines.push(`*:not(${excludedSelectors.join(', ')}) {`);
 
-    if (config.useFont && config.fontFamily) {
+    if (config.useFont && config.fontFamily && !/[;{}]/.test(config.fontFamily)) {
         lines.push(`  font-family: ${config.fontFamily} !important;`);
     }
 

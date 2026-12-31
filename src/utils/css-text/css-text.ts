@@ -1,6 +1,6 @@
 import {getMatchesWithOffsets} from '../text';
 
-const cssStringRegex = /"[^"\\\n]*(?:\\[\s\S][^"\\\n]*)*"|'[^'\\\n]*(?:\\[\s\S][^'\\\n]*)*'/;
+const cssStringRegex = /"[^"\\\n\r\f]*(?:\\[\s\S][^"\\\n\r\f]*)*"|'[^'\\\n\r\f]*(?:\\[\s\S][^'\\\n\r\f]*)*'/;
 
 function withCSSStrings(regex: RegExp): RegExp {
     return new RegExp(`${cssStringRegex.source}|\\\\[\\s\\S]|${regex.source}`, regex.flags);

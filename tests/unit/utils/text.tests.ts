@@ -1,3 +1,4 @@
+import {disableExternalCSS} from '../../../src/utils/css-text/validation';
 import {formatCSS} from '../../../src/utils/css-text/format-css';
 import {getParenthesesRange} from '../../../src/utils/text';
 
@@ -109,4 +110,77 @@ test('Parenthesis Range', () => {
     expect(getParenthesesRange('rgb(0, var(--x, var(--y)), 0)')).toEqual({start: 3, end: 29});
     expect(getParenthesesRange('rgb(0, var(--x, var(--y)), 0)', 4)).toEqual({start: 10, end: 25});
     expect(getParenthesesRange('rgb(0, var(--x, var(--y)), 0), rgb(0, 0, 0)')).toEqual({start: 3, end: 29});
+});
+
+test('CSS formatting with nested rules', () => {
+    expect(formatCSS('@import "a.css"; @layer a, b; @font-face { font-family: "A"; src: url(a.woff); } .a { color: red; & .b { color: blue; top: 0 } left: 0; } .c { color: ${black}; }'))
+        .toEqual([
+            '@import "a.css";',
+            '@layer a, b;',
+            '@font-face {',
+            '    font-family: "A";',
+            '    src: url(a.woff);',
+            '}',
+            '.a {',
+            '    color: red;',
+            '    left: 0;',
+            '    & .b {',
+            '        color: blue;',
+            '        top: 0;',
+            '    }',
+            '}',
+            '.c {',
+            '    color: ${black};',
+            '}',
+        ].join('\n'));
+});
+
+test('Disable external resources in CSS', () => {
+    [
+        '/* url(https://a.com) */ .b { top: 0; color: red } .a::before { content: "\\f101" }',
+        '/* a */ .b { top: 0; background: url("data:image/gif;base64,XYZ") } .c { fill: url(#d) }',
+    ].forEach((safe) => expect(disableExternalCSS(safe)).toEqual(safe));
+
+    const result = disableExternalCSS([
+        '@import "https://a.com/a.css"; @font-face { font-family: A; src: url(https://a.com/a.woff) }',
+        '.a { color: red; background: url(//a.com/a.png); }',
+        '.b { background: u\\72l(https://a.com/b.png); mask: IMAGE-SET("https://a.com/c.png" 1x) !important; --x: "*/"; }',
+        '.c[title="url(x)"] { color: red; content: "*/"; }',
+        '@media print { .d { background-image: URL( \'/d.png\' ); color: blue } }',
+        '.e { .f { background: url(f.png) } }',
+    ].join('\n'));
+    expect(result).toEqual([
+        '/* @import "https://a.com/a.css"; */',
+        '@font-face {',
+        '    font-family: A;',
+        '    /* src: url(https://a.com/a.woff); */',
+        '}',
+        '.a {',
+        '    /* background: url(//a.com/a.png); */',
+        '    color: red;',
+        '}',
+        '.b {',
+        '    --x: "*/";',
+        '    /* background: u\\72l(https://a.com/b.png); */',
+        '    /* mask: IMAGE-SET("https://a.com/c.png" 1x) !important; */',
+        '}',
+        '/* .c[title="url(x)"] {',
+        '    color: red;',
+        '    content: "* /";',
+        '} */',
+        '@media print {',
+        '    .d {',
+        '        /* background-image: URL( \'/d.png\' ); */',
+        '        color: blue;',
+        '    }',
+        '}',
+        '.e {',
+        '    .f {',
+        '        /* background: url(f.png); */',
+        '    }',
+        '}',
+    ].join('\n'));
+
+    // Processed CSS should stay the same after another processing
+    expect(disableExternalCSS(result)).toEqual(result);
 });

@@ -2,6 +2,7 @@ import {m} from 'malevic';
 import {getContext} from 'malevic/dom';
 
 import type {UserSettings, ViewProps} from '../../../definitions';
+import {getImportResultMessage, validateImportedSettings} from '../../../utils/settings';
 import {validateSettings} from '../../../utils/validation';
 import {Button, ControlGroup, MessageBox} from '../../controls';
 import {openFile} from '../../utils';
@@ -51,15 +52,16 @@ export function ImportSettings(props: ViewProps): Malevic.Child {
         openFile({extensions: ['json']}, (result: string) => {
             try {
                 const content: UserSettings = JSON.parse(result);
-                const {settings, errors} = validateSettings(content);
+                const {settings: validated, errors} = validateSettings(content);
                 const count = errors.length;
                 if (count) {
                     console.error('Could not validate imported settings', errors, result, content);
                     showDialog(`The given file has incorrect JSON: ${count > 1 ? `${count} errors, including ${errors[0]}` : errors[0]}`);
                     return;
                 }
+                const {settings, hasDisabledCSS} = validateImportedSettings(validated);
                 props.actions.changeSettings(settings);
-                showDialog('Settings imported');
+                showDialog(getImportResultMessage(hasDisabledCSS));
             } catch (err) {
                 console.error(err);
                 showDialog('Failed to read file');

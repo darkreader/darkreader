@@ -1,11 +1,11 @@
-import {wasEnabledForHost} from './cache';
+import {wasDisabledForHost} from './cache';
 
 declare const __FIREFOX_MV2__: boolean;
 
 if (
     document.documentElement instanceof HTMLHtmlElement &&
     matchMedia('(prefers-color-scheme: dark)').matches &&
-    wasEnabledForHost() !== false &&
+    !wasDisabledForHost() &&
     !document.querySelector('.darkreader--fallback') &&
     !document.querySelector('.darkreader') &&
     !(__FIREFOX_MV2__ && window !== top)

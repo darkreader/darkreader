@@ -5,25 +5,41 @@ const STORAGE_KEY_IMAGE_DETAILS_LIST = '__darkreader__imageDetails_v2_list';
 const STORAGE_KEY_IMAGE_DETAILS_PREFIX = '__darkreader__imageDetails_v2_';
 const STORAGE_KEY_CSS_FETCH_PREFIX = '__darkreader__cssFetch_';
 
-export function wasEnabledForHost(): boolean | null {
+export function wasDisabledForHost(): boolean {
     try {
-        const value = sessionStorage.getItem(STORAGE_KEY_WAS_ENABLED_FOR_HOST);
-        if (value === 'true') {
-            return true;
-        }
-        if (value === 'false') {
-            return false;
-        }
+        return sessionStorage.getItem(STORAGE_KEY_WAS_ENABLED_FOR_HOST) === 'false';
     } catch (err) {
     }
-    return null;
+    return false;
 }
 
 export function writeEnabledForHost(value: boolean): void {
     try {
-        sessionStorage.setItem(STORAGE_KEY_WAS_ENABLED_FOR_HOST, value ? 'true' : 'false');
+        if (!value) {
+            clearCache();
+        }
+        if (!value && matchMedia('(prefers-color-scheme: dark)').matches) {
+            sessionStorage.setItem(STORAGE_KEY_WAS_ENABLED_FOR_HOST, 'false');
+        } else {
+            sessionStorage.removeItem(STORAGE_KEY_WAS_ENABLED_FOR_HOST);
+        }
     } catch (err) {
     }
+}
+
+function clearCache(): void {
+    clearTimeout(imageCacheTimeout);
+    imageDetailsCacheQueue.clear();
+    cachedImageUrls.splice(0);
+    Object.keys(sessionStorage).forEach((key) => {
+        if (
+            key === STORAGE_KEY_IMAGE_DETAILS_LIST ||
+            key.startsWith(STORAGE_KEY_IMAGE_DETAILS_PREFIX) ||
+            key.startsWith(STORAGE_KEY_CSS_FETCH_PREFIX)
+        ) {
+            sessionStorage.removeItem(key);
+        }
+    });
 }
 
 let imageCacheTimeout: any = 0;

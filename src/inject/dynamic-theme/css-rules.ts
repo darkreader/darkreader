@@ -1,13 +1,15 @@
 import {forEach} from '../../utils/array';
 import {createCSSMatcher, createCSSReplacer, cssStringRegex, cssURLKeyword, getCSSAtRuleRange, maskCSSStrings, removeCSSComments, trimCSS, unescapeCSS} from '../../utils/css-text/css-text';
-import {isContainerRuleSupported, isLayerRuleSupported, isSafari} from '../../utils/platform';
+import {isContainerRuleSupported, isLayerRuleSupported, isNestedDeclarationsRuleSupported, isSafari} from '../../utils/platform';
 import {escapeRegExpSpecialChars} from '../../utils/text';
 import {canOpenFromStyle, parseURL, getAbsoluteURL} from '../../utils/url';
 import {logInfo, logWarn} from '../utils/log';
 
+export type CSSStyleOrNestedDeclarationsRule = CSSStyleRule | CSSNestedDeclarations;
+
 export function iterateCSSRules(
     rules: CSSRuleList | CSSRule[] | Set<CSSRule>,
-    iterate: (rule: CSSStyleRule) => void,
+    iterate: (rule: CSSStyleOrNestedDeclarationsRule) => void,
     onImportError?: () => void,
     importedSheets = new Set<CSSStyleSheet>()
 ): void {
@@ -17,6 +19,8 @@ export function iterateCSSRules(
             if (rule.cssRules?.length > 0) {
                 iterateCSSRules(rule.cssRules, iterate, onImportError, importedSheets);
             }
+        } else if (isNestedDeclarationsRule(rule)) {
+            iterate(rule);
         } else if (isImportRule(rule)) {
             try {
                 const importedSheet = rule.styleSheet!;
@@ -52,16 +56,19 @@ export function iterateCSSRules(
 
 const replaceNestingSelectors = createCSSReplacer(/&/g);
 
-export function getFullSelector(rule: CSSStyleRule): string {
-    const {selectorText} = rule;
+export function getFullSelector(rule: CSSStyleOrNestedDeclarationsRule): string {
     let parent = rule.parentRule;
     while (parent && !isStyleRule(parent)) {
         parent = parent.parentRule;
     }
+    if (!isStyleRule(rule)) {
+        return parent ? getFullSelector(parent) : '';
+    }
+    const {selectorText} = rule;
     if (!selectorText || !parent) {
         return selectorText;
     }
-    const parentSelector = `:is(${getFullSelector(parent as CSSStyleRule)})`;
+    const parentSelector = `:is(${getFullSelector(parent)})`;
     return replaceNestingSelectors(selectorText, () => parentSelector);
 }
 
@@ -269,6 +276,7 @@ export function replaceCSSRelativeURLsWithAbsolute($css: string, cssBasePath: st
 }
 
 const styleRules = new WeakSet<CSSRule>();
+const nestedDeclarationsRules = new WeakSet<CSSRule>();
 const importRules = new WeakSet<CSSRule>();
 const mediaRules = new WeakSet<CSSRule>();
 const supportsRules = new WeakSet<CSSRule>();
@@ -289,6 +297,34 @@ export function isStyleRule(rule: CSSRule | null): rule is CSSStyleRule {
         return true;
     }
     return false;
+}
+
+export function isNestedDeclarationsRule(rule: CSSRule | null): rule is CSSNestedDeclarations {
+    if (!rule) {
+        return false;
+    }
+    if (styleRules.has(rule)) {
+        return false;
+    }
+    if (nestedDeclarationsRules.has(rule)) {
+        return true;
+    }
+    if (isNestedDeclarationsRuleSupported && rule instanceof CSSNestedDeclarations) {
+        nestedDeclarationsRules.add(rule);
+        return true;
+    }
+    return false;
+}
+
+export function getRuleSelectorText(rule: CSSStyleOrNestedDeclarationsRule | null | undefined): string {
+    let current: CSSRule | null | undefined = rule;
+    while (current) {
+        if (isStyleRule(current)) {
+            return current.selectorText;
+        }
+        current = current.parentRule;
+    }
+    return '';
 }
 
 export function isImportRule(rule: CSSRule | null): rule is CSSImportRule {

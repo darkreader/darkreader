@@ -195,4 +195,113 @@ describe('MEDIA QUERIES', () => {
         createOrUpdateDynamicTheme(theme, null, false);
         expect(getComputedStyle(document.querySelector('h1')!).backgroundColor).toBe('rgb(0, 102, 0)');
     });
+
+    it('should copy declarations directly inside nested @media rules', () => {
+        container.innerHTML = multiline(
+            '<style class="testcase-style">',
+            '   .nested {',
+            '       background-color: white;',
+            '       color: black;',
+            '       @media (min-width: 1px) {',
+            '           background-color: green;',
+            '           color: orange;',
+            '       }',
+            '   }',
+            '</style>',
+            '<div class="nested">Nested media declarations</div>',
+        );
+
+        createOrUpdateDynamicTheme(theme, null, false);
+        const el = document.querySelector('.nested')!;
+        expect(getComputedStyle(el).backgroundColor).toBe('rgb(0, 102, 0)');
+        expect(getComputedStyle(el).color).toBe('rgb(255, 174, 26)');
+    });
+
+    it('should copy custom property declarations inside nested @media rules without overriding them', () => {
+        container.innerHTML = multiline(
+            '<style class="testcase-style">',
+            '   :root { --unit: 16px; --base-bg: green; }',
+            '   .nested {',
+            '       --w: 80vw;',
+            '       --h: calc(1.5 * var(--unit));',
+            '       --box-bg: white;',
+            '       @media (min-width: 1px) {',
+            '           --w: calc(4.5 * var(--unit));',
+            '           --box-bg: var(--base-bg);',
+            '       }',
+            '   }',
+            '   .flat {',
+            '       --w: 80vw;',
+            '       --h: calc(1.5 * var(--unit));',
+            '       --box-bg: white;',
+            '   }',
+            '   @media (min-width: 1px) {',
+            '       .flat {',
+            '           --w: calc(4.5 * var(--unit));',
+            '           --box-bg: var(--base-bg);',
+            '       }',
+            '   }',
+            '   i { display: block; height: var(--h); margin-inline-start: var(--w); background-color: var(--box-bg); }',
+            '</style>',
+            '<div class="nested"><i id="nested"></i></div>',
+            '<div class="flat"><i id="flat"></i></div>',
+        );
+
+        createOrUpdateDynamicTheme(theme, null, false);
+        const nestedStyle = getComputedStyle(document.getElementById('nested')!);
+        const flatStyle = getComputedStyle(document.getElementById('flat')!);
+        expect(nestedStyle.marginInlineStart).toBe('72px');
+        expect(nestedStyle.marginInlineStart).toBe(flatStyle.marginInlineStart);
+        expect(nestedStyle.backgroundColor).toBe('rgb(0, 102, 0)');
+        expect(nestedStyle.backgroundColor).toBe(flatStyle.backgroundColor);
+    });
+
+    it('should preserve identical nested @media declarations under different parent selectors', () => {
+        container.innerHTML = multiline(
+            '<style class="testcase-style">',
+            '   .first {',
+            '       background-color: white;',
+            '       @media (min-width: 1px) {',
+            '           background-color: green;',
+            '       }',
+            '   }',
+            '   .second {',
+            '       background-color: white;',
+            '       @media (min-width: 1px) {',
+            '           background-color: green;',
+            '       }',
+            '   }',
+            '</style>',
+            '<div class="first">First</div>',
+            '<div class="second">Second</div>',
+        );
+
+        createOrUpdateDynamicTheme(theme, null, false);
+        expect(getComputedStyle(document.querySelector('.first')!).backgroundColor).toBe('rgb(0, 102, 0)');
+        expect(getComputedStyle(document.querySelector('.second')!).backgroundColor).toBe('rgb(0, 102, 0)');
+    });
+
+    it('should copy nested declarations inside @supports and after nested selectors', () => {
+        container.innerHTML = multiline(
+            '<style class="testcase-style">',
+            '   .after-nested {',
+            '       background-color: white;',
+            '       .child { color: red; }',
+            '       background-color: green;',
+            '   }',
+            '   .nested-supports {',
+            '       color: black;',
+            '       @supports (display: block) {',
+            '           color: orange;',
+            '       }',
+            '   }',
+            '</style>',
+            '<div class="after-nested"><span class="child">Child</span></div>',
+            '<div class="nested-supports">Supports</div>',
+        );
+
+        createOrUpdateDynamicTheme(theme, null, false);
+        expect(getComputedStyle(document.querySelector('.after-nested')!).backgroundColor).toBe('rgb(0, 102, 0)');
+        expect(getComputedStyle(document.querySelector('.nested-supports')!).color).toBe('rgb(255, 174, 26)');
+    });
 });

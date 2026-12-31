@@ -4,7 +4,8 @@ import {getRGBValues, parseColorWithCache} from '../../utils/color';
 import {joinCSSTokens, maskCSSStrings, removeCSSComments, trimCSS} from '../../utils/css-text/css-text';
 import {getParenthesesRange, hasTooManyNestedBrackets} from '../../utils/text';
 
-import {getFullSelector, iterateCSSRules, iterateCSSDeclarations} from './css-rules';
+import type {CSSStyleOrNestedDeclarationsRule} from './css-rules';
+import {getFullSelector, getRuleSelectorText, iterateCSSRules, iterateCSSDeclarations} from './css-rules';
 import {modifyBackgroundColor, modifyBorderColor, modifyForegroundColor} from './modify-colors';
 import {getBgImageModifier, getShadowModifierWithInfo, isFilterCompatibleProp, waitForMatchingElement} from './modify-css';
 import type {CSSValueModifier, FilterType} from './modify-css';
@@ -52,7 +53,7 @@ export class VariablesStore {
     private filterVarDependants = new WeakMap<StyleSource, Map<string, {selector: string; sourceValue: string}>>();
     private hasVarFilterTypes = false;
     private usedImageVars = new Set<string>();
-    private imageVarDependants = new Map<string, CSSStyleRule[]>();
+    private imageVarDependants = new Map<string, CSSStyleOrNestedDeclarationsRule[]>();
     private isImageVarWatchRequested = false;
     private imageVarAwaiters = new Map<string, Array<() => void>>();
     private onVarFilterChange: (() => void) | null = null;
@@ -171,7 +172,7 @@ export class VariablesStore {
     getModifierForVariable(options: {
         varName: string;
         sourceValue: string;
-        rule: CSSStyleRule;
+        rule: CSSStyleOrNestedDeclarationsRule;
         ignoredImgSelectors: string[];
         isCancelled: () => boolean;
     }): CSSVariableModifier {
@@ -210,7 +211,7 @@ export class VariablesStore {
                             (fallback) => tryModifyBgColor(fallback, theme),
                         );
                     }
-                    const pushFilter = rule.selectorText ?
+                    const pushFilter = getRuleSelectorText(rule) ?
                         (type: FilterType) => this.setVarFilterType(varName, type, rule) :
                         null;
                     const bgModifier = getBgImageModifier(
@@ -234,7 +235,7 @@ export class VariablesStore {
             const callbacks = new Set<() => void>();
 
             const addListener = (onTypeChange: (decs: ModifiedVarDeclaration[]) => void) => {
-                if (!rule.selectorText) {
+                if (!getRuleSelectorText(rule)) {
                     return;
                 }
                 const callback = () => {
@@ -259,12 +260,12 @@ export class VariablesStore {
         };
     }
 
-    private addImageVarDependant(sourceValue: string, rule?: CSSStyleRule) {
+    private addImageVarDependant(sourceValue: string, rule?: CSSStyleOrNestedDeclarationsRule) {
         this.iterateVarDeps(sourceValue, (v) => {
             if (this.usedImageVars.has(v)) {
                 return;
             }
-            if (!rule?.selectorText || getFullSelector(rule).includes(':host')) {
+            if (!rule || !getRuleSelectorText(rule) || getFullSelector(rule).includes(':host')) {
                 this.setImageVarUsed(v);
                 return;
             }
@@ -340,10 +341,10 @@ export class VariablesStore {
         );
     }
 
-    getModifierForVarDependant(property: string, sourceValue: string, rule?: CSSStyleRule): CSSValueModifier | null {
+    getModifierForVarDependant(property: string, sourceValue: string, rule?: CSSStyleOrNestedDeclarationsRule): CSSValueModifier | null {
         if (isFilterCompatibleProp(property)) {
             this.addImageVarDependant(sourceValue, rule);
-            if (rule?.selectorText) {
+            if (rule && getRuleSelectorText(rule)) {
                 this.addFilterVarDependant(sourceValue, rule);
             }
         }
@@ -462,7 +463,7 @@ export class VariablesStore {
         }
     }
 
-    private setVarFilterType(varName: string, type: FilterType, rule: CSSStyleRule) {
+    private setVarFilterType(varName: string, type: FilterType, rule: CSSStyleOrNestedDeclarationsRule) {
         const source = getRuleSource(rule);
         if (!source) {
             return;
@@ -484,9 +485,10 @@ export class VariablesStore {
         }
     }
 
-    private addFilterVarDependant(sourceValue: string, rule: CSSStyleRule) {
+    private addFilterVarDependant(sourceValue: string, rule: CSSStyleOrNestedDeclarationsRule) {
         const source = getRuleSource(rule);
-        if (!source) {
+        const selectorText = getRuleSelectorText(rule);
+        if (!source || !selectorText) {
             return;
         }
         let dependants = this.filterVarDependants.get(source);
@@ -494,9 +496,9 @@ export class VariablesStore {
             dependants = new Map();
             this.filterVarDependants.set(source, dependants);
         }
-        const key = `${rule.selectorText} {${sourceValue}}`;
+        const key = `${selectorText} {${sourceValue}}`;
         if (!dependants.has(key)) {
-            dependants.set(key, {selector: rule.selectorText, sourceValue});
+            dependants.set(key, {selector: selectorText, sourceValue});
             if (this.hasVarFilterTypes) {
                 this.onVarFilterChange?.();
             }

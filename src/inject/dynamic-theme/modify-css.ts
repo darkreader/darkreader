@@ -11,7 +11,8 @@ import {canOpenFromStyle, getAbsoluteURL} from '../../utils/url';
 import {readImageDetailsCache, writeImageDetailsCache} from '../cache';
 import {logWarn, logInfo} from '../utils/log';
 
-import {getCSSURLValue, matchCSSURLs, getCSSBaseBath, getRuleMediaText, escapeCSSURLValue, getFullSelector} from './css-rules';
+import type {CSSStyleOrNestedDeclarationsRule} from './css-rules';
+import {getCSSURLValue, matchCSSURLs, getCSSBaseBath, getRuleMediaText, getRuleSelectorText, getFullSelector, escapeCSSURLValue} from './css-rules';
 import type {ImageDetails} from './image';
 import {getImageDetails, getFilteredImageURL, getSolidColorImageURL, cleanImageProcessingCache, requestBlobURLCheck, isBlobURLCheckResultReady, tryConvertDataURLToBlobURL} from './image';
 import {canPropertyLoadImage, validateImages, hasSubstitution} from './image-validation';
@@ -44,7 +45,7 @@ export interface ModifiableCSSDeclaration {
 export interface ModifiableCSSRule {
     selector: string;
     parentRule: CSSRule;
-    sourceRule: CSSStyleRule;
+    sourceRule: CSSStyleOrNestedDeclarationsRule;
     declarations: ModifiableCSSDeclaration[];
 }
 
@@ -73,7 +74,7 @@ const bgPropsToCopy = [
 export function getModifiableCSSDeclaration(
     property: string,
     value: string,
-    rule: CSSStyleRule,
+    rule: CSSStyleOrNestedDeclarationsRule,
     variablesStore: VariablesStore,
     ignoreImageSelectors: string[],
     isCancelled: () => boolean,
@@ -110,7 +111,7 @@ export function getModifiableCSSDeclaration(
             modifier = getColorModifier(property, value, rule);
         }
     } else if (property === 'background-image' || property === 'list-style-image') {
-        const pushFilter = rule.selectorText
+        const pushFilter = getRuleSelectorText(rule)
             ? (type: FilterType) => pushFilterSelector(rule, type)
             : null;
         modifier = getBgImageModifier(value, rule, ignoreImageSelectors, isCancelled, pushFilter);
@@ -290,10 +291,11 @@ export function setFilterSelectorHandler(fn: FilterSelectorHandler): void {
     addFilterSelector = fn;
 }
 
-function pushFilterSelector(rule: CSSStyleRule, type: FilterType): void {
+function pushFilterSelector(rule: CSSStyleOrNestedDeclarationsRule, type: FilterType): void {
     const source = getRuleSource(rule);
-    if (source && addFilterSelector) {
-        addFilterSelector(source, rule.selectorText, type, getRuleMediaText(rule));
+    const selectorText = getRuleSelectorText(rule);
+    if (source && selectorText && addFilterSelector) {
+        addFilterSelector(source, selectorText, type, getRuleMediaText(rule));
     }
 }
 
@@ -313,7 +315,7 @@ const unparsableColors = new Set([
     'auto',
 ]);
 
-function getColorModifier(prop: string, value: string, rule: CSSStyleRule): string | CSSValueModifier | null {
+function getColorModifier(prop: string, value: string, rule: CSSStyleOrNestedDeclarationsRule): string | CSSValueModifier | null {
     if (
         unparsableColors.has(value.toLowerCase()) &&
         !(prop === 'color' && value === 'initial')
@@ -471,7 +473,7 @@ function addSelectorAttributes(selector: string) {
     }
 }
 
-function getRuleAbsoluteUrl(url: string, rule: CSSStyleRule): string {
+function getRuleAbsoluteUrl(url: string, rule: CSSStyleOrNestedDeclarationsRule): string {
     const {parentStyleSheet} = rule;
     const ownerNode = parentStyleSheet?.ownerNode;
     const baseURL = (parentStyleSheet && parentStyleSheet.href) ?
@@ -480,11 +482,11 @@ function getRuleAbsoluteUrl(url: string, rule: CSSStyleRule): string {
     return getAbsoluteURL(baseURL, url);
 }
 
-function canRuleOpenURL(rule: CSSStyleRule, url: string): boolean {
+function canRuleOpenURL(rule: CSSStyleOrNestedDeclarationsRule, url: string): boolean {
     return canOpenFromStyle(url, rule.parentStyleSheet?.href || location.href);
 }
 
-export async function waitForMatchingElement(rule: CSSStyleRule, ruleSelector = getFullSelector(rule)): Promise<void> {
+export async function waitForMatchingElement(rule: CSSStyleOrNestedDeclarationsRule, ruleSelector = getFullSelector(rule)): Promise<void> {
     const selector = ruleSelector?.replaceAll('::before', '').replaceAll('::after', '');
     if (!selector) {
         return;
@@ -510,7 +512,7 @@ export function guardImageDeclaration(
     property: string,
     value: string | Promise<string | null>,
     sourceValue: string,
-    rule: CSSStyleRule,
+    rule: CSSStyleOrNestedDeclarationsRule,
 ): {property: string; value: string | Promise<string | null>} | null {
     if (!canPropertyLoadImage(property)) {
         return {property, value};
@@ -537,14 +539,14 @@ export function guardImageDeclaration(
 
 export function getBgImageModifier(
     value: string,
-    rule: CSSStyleRule,
+    rule: CSSStyleOrNestedDeclarationsRule,
     ignoreImageSelectors: string[],
     isCancelled: () => boolean,
     pushFilter: ((type: FilterType) => void) | null = null,
     waitForUsage: (() => Promise<void>) | null = null,
 ): string | CSSValueModifier | null {
     try {
-        if (shouldIgnoreImage(rule.selectorText, ignoreImageSelectors)) {
+        if (shouldIgnoreImage(getRuleSelectorText(rule), ignoreImageSelectors)) {
             return value;
         }
 
@@ -853,7 +855,7 @@ function getVariableModifier(
     variablesStore: VariablesStore,
     prop: string,
     value: string,
-    rule: CSSStyleRule,
+    rule: CSSStyleOrNestedDeclarationsRule,
     ignoredImgSelectors: string[],
     isCancelled: () => boolean,
 ): CSSVariableModifier {
@@ -870,7 +872,7 @@ function getVariableDependantModifier(
     variablesStore: VariablesStore,
     prop: string,
     value: string,
-    rule: CSSStyleRule,
+    rule: CSSStyleOrNestedDeclarationsRule,
 ) {
     return variablesStore.getModifierForVarDependant(prop, value, rule);
 }

@@ -325,11 +325,15 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
                 return null;
             }
 
-            try {
-                cssText = await loadText(element.href);
-            } catch (err) {
-                logWarn(err);
-                cssText = '';
+            if (cssRules && element.integrity) {
+                cssText = Array.from(cssRules).map((rule) => rule.cssText).join('\n');
+            } else {
+                try {
+                    cssText = await loadText(element.href);
+                } catch (err) {
+                    logWarn(err);
+                    cssText = '';
+                }
             }
             cssBasePath = getCSSBaseBath(element.href);
             if (cancelAsyncOperations) {

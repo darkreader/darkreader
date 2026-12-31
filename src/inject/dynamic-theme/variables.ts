@@ -638,7 +638,7 @@ export class VariablesStore {
         const cssLines: string[] = [];
         cssLines.push(':root {');
         for (const [property, value] of declarations) {
-            if (!/[;{}]/.test(value)) {
+            if (/[;{}]/.test(value)) {
                 continue;
             }
             cssLines.push(`    ${CSS.escape(property)}: ${value};`);

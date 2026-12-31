@@ -17,6 +17,7 @@ interface FetchRequest {
     mimeType?: string;
     origin: string;
     originLoadable?: boolean;
+    cachedOnly?: boolean;
 }
 
 const resolvers = new Map<string, (data: string) => void>();
@@ -197,6 +198,17 @@ function sendFetchMessage(request: FetchRequest, originLoadable: boolean): Promi
         const data = {...request, originLoadable};
         chrome.runtime.sendMessage<MessageCStoBG>({type: MessageTypeCStoBG.FETCH, data, id});
     });
+}
+
+export async function readBgCache(request: FetchRequest): Promise<string | null> {
+    if (!__CHROMIUM_MV2__ && !__CHROMIUM_MV3__) {
+        return null;
+    }
+    try {
+        return await sendFetchMessage({...request, cachedOnly: true}, false);
+    } catch (err) {
+        return null;
+    }
 }
 
 async function fetchContent(request: FetchRequest): Promise<string> {

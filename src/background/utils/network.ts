@@ -215,6 +215,7 @@ export interface FetchRequestParameters {
     topOrigin?: string;
     forceCache?: boolean;
     originLoadable?: boolean;
+    cachedOnly?: boolean;
 }
 
 const imageDataURLRegex = /^data:(image\/|(application|binary)\/octet-stream)/i;
@@ -248,7 +249,7 @@ export function createFileLoader(): FileLoader {
     };
 
     async function get(options: FetchRequestParameters): Promise<FileLoaderResponse> {
-        const {url, responseType, origin, topOrigin, forceCache, originLoadable} = options;
+        const {url, responseType, origin, topOrigin, forceCache, originLoadable, cachedOnly} = options;
         try {
             if (isRestrictedURL(new URL(url))) {
                 return {error: new Error(`Loading ${url} is not allowed`)};
@@ -264,6 +265,9 @@ export function createFileLoader(): FileLoader {
         if (cache.has(key)) {
             const data = cache.get(key)!;
             return {data};
+        }
+        if (cachedOnly) {
+            return {error: new Error(`No cache for ${url}`)};
         }
 
         if (origin && hasTooManyFailures(origin, cached)) {

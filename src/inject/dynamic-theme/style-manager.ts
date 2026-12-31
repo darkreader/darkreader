@@ -10,7 +10,7 @@ import {logInfo, logWarn} from '../utils/log';
 
 import {replaceCSSRelativeURLsWithAbsolute, replaceCSSFontFace, getCSSURLValue, getCSSImports, getCSSURLs, getCSSBaseBath, ignoredMedia} from './css-rules';
 import {getStyleInjectionMode, injectStyleAway} from './injection';
-import {bgFetch} from './network';
+import {bgFetch, readBgCache} from './network';
 import {createStyleSheetModifier} from './stylesheet-modifier';
 import {createSheetWatcher} from './watch/sheet-changes';
 
@@ -285,6 +285,7 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
         let cssBasePath: string;
 
         if (element instanceof HTMLLinkElement) {
+            let isLoaded = false;
             let [cssRules, accessError] = getRulesOrError();
             if (accessError) {
                 logWarn(accessError);
@@ -297,7 +298,9 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
             ) {
                 try {
                     logInfo(`Linkelement ${loadingLinkId} is not loaded yet and thus will be await for`, element);
-                    await linkLoading(element, loadingLinkId);
+                    const {href} = element;
+                    const isTrusted = await linkLoading(element, loadingLinkId);
+                    isLoaded = isTrusted && element.href === href;
                 } catch (err) {
                     // NOTE: Some @import resources can fail,
                     // but the style sheet can still be valid.
@@ -329,7 +332,7 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
                 cssText = Array.from(cssRules).map((rule) => rule.cssText).join('\n');
             } else {
                 try {
-                    cssText = await loadText(element.href);
+                    cssText = await loadText(element.href, isLoaded);
                 } catch (err) {
                     logWarn(err);
                     cssText = '';
@@ -587,17 +590,17 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
 }
 
 async function linkLoading(link: HTMLLinkElement, loadingId: number) {
-    return new Promise<void>((resolve, reject) => {
+    return new Promise<boolean>((resolve, reject) => {
         const cleanUp = () => {
             link.removeEventListener('load', onLoad);
             link.removeEventListener('error', onError);
             rejectorsForLoadingLinks.delete(loadingId);
         };
 
-        const onLoad = () => {
+        const onLoad = (e: Event) => {
             cleanUp();
             logInfo(`Linkelement ${loadingId} has been loaded`);
-            resolve();
+            resolve(e.isTrusted);
         };
 
         const onError = () => {
@@ -645,14 +648,14 @@ function throwIfBlocked(url: string) {
     }
 }
 
-async function loadText(url: string) {
+async function loadText(url: string, isLoaded = false) {
     throwIfBlocked(url);
-    const text = await loadTextUnchecked(url);
+    const text = await loadTextUnchecked(url, isLoaded);
     throwIfBlocked(url);
     return text;
 }
 
-async function loadTextUnchecked(url: string) {
+async function loadTextUnchecked(url: string, isLoaded: boolean) {
     if (url.startsWith('data:')) {
         return await (await fetch(url)).text();
     }
@@ -669,9 +672,15 @@ async function loadTextUnchecked(url: string) {
         const forceCache = !chrome?.extension?.inIncognitoContext;
         text = await loadAsText(url, 'text/css', origin, forceCache);
     } else {
-        await new Promise((resolve) => setTimeout(resolve));
-        throwIfBlocked(url);
-        text = await bgFetch({url, responseType: 'text', mimeType: 'text/css', origin});
+        const request = {url, responseType: 'text', mimeType: 'text/css', origin} as const;
+        let cached: string | null = null;
+        if (!isLoaded) {
+            const cacheReading = readBgCache(request);
+            await new Promise((resolve) => setTimeout(resolve));
+            throwIfBlocked(url);
+            cached = await cacheReading;
+        }
+        text = cached ?? await bgFetch(request);
     }
     if (!__FIREFOX_MV2__ && parsedURL.origin === origin) {
         writeCSSFetchCache(url, text);

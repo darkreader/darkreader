@@ -1,3 +1,5 @@
+import {createCSSMatcher} from '../../utils/css-text/css-text';
+
 const emptyPseudoClasses = [':before', ':after', ':empty'];
 
 export type FilterSelectorsCollection = {
@@ -7,6 +9,26 @@ export type FilterSelectorsCollection = {
 };
 
 export const mediaFilterSelectors = new Map<string, FilterSelectorsCollection>();
+
+const getSelectorSeparators = createCSSMatcher(/[,()[\]]/g);
+
+function splitSelector(selector: string): string[] {
+    const parts: string[] = [];
+    let start = 0;
+    let depth = 0;
+    getSelectorSeparators(selector).forEach(({text, offset}) => {
+        if (text === '(' || text === '[') {
+            depth++;
+        } else if (text === ')' || text === ']') {
+            depth--;
+        } else if (depth === 0) {
+            parts.push(selector.substring(start, offset));
+            start = offset + 1;
+        }
+    });
+    parts.push(selector.substring(start));
+    return parts;
+}
 
 export function addFilterSelector(selector: string, type: keyof FilterSelectorsCollection, media = '') {
     if (!selector) {
@@ -23,7 +45,7 @@ export function addFilterSelector(selector: string, type: keyof FilterSelectorsC
     }
     const selectors = filterSelectors[type];
     let changed = false;
-    selector.split(',').forEach((part) => {
+    splitSelector(selector).forEach((part) => {
         const s = part.trim();
         if (!s || selectors.has(s)) {
             return;

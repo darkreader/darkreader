@@ -1,4 +1,5 @@
 import {forEach} from '../../utils/array';
+import {createCSSMatcher, createCSSReplacer} from '../../utils/css-text/css-text';
 import {isContainerRuleSupported, isLayerRuleSupported, isSafari} from '../../utils/platform';
 import {escapeRegExpSpecialChars} from '../../utils/text';
 import {parseURL, getAbsoluteURL} from '../../utils/url';
@@ -150,7 +151,7 @@ function handleEmptyShorthand(shorthand: string, style: CSSStyleDeclaration, ite
 }
 
 export const cssURLRegex = /url\((?:'(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*"|(?:\\[\s\S]|[^)\\])*?)\)/g;
-export const cssImportRegex = /@import\s*(?:url\((?:'(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*"|(?:\\[\s\S]|[^)\\])*)\)|'(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*")[^;{]*(?:;|\{[^}]*\})?/gi;
+const cssImportRegex = /@import\s*(?:url\((?:'(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*"|(?:\\[\s\S]|[^)\\])*)\)|'(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*")[^;{]*(?:;|\{[^}]*\})?/gi;
 
 // First try to extract the CSS URL value. Then do some post fixes, like unescaping
 // backslashes in the URL. (Chromium don't handle this natively). Remove all newlines
@@ -169,8 +170,12 @@ export function escapeCSSURLValue(url: string): string {
     return url.replace(/[\\"']/g, '\\$&').replace(/[\n\r]+/g, '');
 }
 
+export const getCSSImports = createCSSMatcher(cssImportRegex);
+
+const replaceCSSUrls = createCSSReplacer(cssURLRegex);
+
 export function replaceCSSRelativeURLsWithAbsolute($css: string, cssBasePath: string): string {
-    return $css.replace(cssURLRegex, (match) => {
+    return replaceCSSUrls($css, (match) => {
         try {
             const url = getCSSURLValue(match);
             const absoluteURL = getAbsoluteURL(cssBasePath, url);
@@ -182,10 +187,10 @@ export function replaceCSSRelativeURLsWithAbsolute($css: string, cssBasePath: st
     });
 }
 
-const fontFaceRegex = /@font-face\s*{[^}]*}/g;
+const replaceCSSFontFaces = createCSSReplacer(/@font-face\s*{[^}"']*(?:(?:"[^"\\]*(?:\\[\s\S][^"\\]*)*"|'[^'\\]*(?:\\[\s\S][^'\\]*)*')[^}"']*)*}/g);
 
 export function replaceCSSFontFace($css: string): string {
-    return $css.replace(fontFaceRegex, '');
+    return replaceCSSFontFaces($css, () => '');
 }
 
 const styleRules = new WeakSet<CSSRule>();

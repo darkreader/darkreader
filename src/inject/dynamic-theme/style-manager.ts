@@ -3,13 +3,12 @@ import {forEach} from '../../utils/array';
 import {removeCSSComments} from '../../utils/css-text/css-text';
 import {loadAsText} from '../../utils/network';
 import {isShadowDomSupported, isSafari, isFirefox} from '../../utils/platform';
-import {getMatchesWithOffsets} from '../../utils/text';
 import {getAbsoluteURL, isRelativeHrefOnAbsolutePath} from '../../utils/url';
 import {readCSSFetchCache, writeCSSFetchCache} from '../cache';
 import {watchForNodePosition, removeNode, iterateShadowHosts, addReadyStateCompleteListener} from '../utils/dom';
 import {logInfo, logWarn} from '../utils/log';
 
-import {replaceCSSRelativeURLsWithAbsolute, replaceCSSFontFace, getCSSURLValue, cssImportRegex, cssURLRegex, getCSSBaseBath, ignoredMedia} from './css-rules';
+import {replaceCSSRelativeURLsWithAbsolute, replaceCSSFontFace, getCSSURLValue, getCSSImports, cssURLRegex, getCSSBaseBath, ignoredMedia} from './css-rules';
 import {getStyleInjectionMode, injectStyleAway} from './injection';
 import {bgFetch} from './network';
 import {createStyleSheetModifier} from './stylesheet-modifier';
@@ -192,7 +191,7 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
             return false;
         }
         const cssText = removeCSSComments(element.textContent ?? '').trim();
-        return cssText.match(cssImportRegex);
+        return getCSSImports(cssText).length > 0;
     }
 
     // It loops trough the cssRules and check for CSSImportRule and their `href`.
@@ -692,7 +691,7 @@ async function replaceCSSImports(
     cssText = replaceCSSFontFace(cssText);
     cssText = replaceCSSRelativeURLsWithAbsolute(cssText, basePath);
 
-    const importMatches = getMatchesWithOffsets(cssImportRegex, cssText);
+    const importMatches = getCSSImports(cssText);
     let prev: {text: string; offset: number} | null = null;
     let shouldIgnoreImportsInBetween = false;
     let diff = 0;

@@ -19,6 +19,8 @@ function getThemeKey(theme: Theme) {
 
 const asyncQueue = createAsyncTasksQueue();
 
+const specialCSSChars = /[;{}]/;
+
 interface ModifySheetOptions {
     sourceCSSRules: CSSRuleList | CSSRule[];
     theme: Theme;
@@ -200,16 +202,33 @@ export function createStyleSheetModifier(): StyleSheetModifier {
                 selectorText = selectorText.replaceAll('::picker', '::picker(select)');
             }
 
+            let shouldEscape = false;
             let ruleText = `${selectorText} {`;
             for (const dec of declarations) {
                 const {property, value, important} = dec;
                 if (value) {
-                    ruleText += ` ${property}: ${value}${important ? ' !important' : ''};`;
+                    const text = `${property}: ${value}`;
+                    if (specialCSSChars.test(text)) {
+                        shouldEscape = true;
+                        break;
+                    }
+                    ruleText += ` ${text}${important ? ' !important' : ''};`;
                 }
             }
             ruleText += ' }';
 
-            target.insertRule(ruleText, index);
+            if (!shouldEscape) {
+                target.insertRule(ruleText, index);
+                return;
+            }
+
+            target.insertRule(`${selectorText} {}`, index);
+            const {style} = target.cssRules[index] as CSSStyleRule;
+            for (const {property, value, important} of declarations) {
+                if (value) {
+                    style.setProperty(property, value as string, important ? 'important' : '');
+                }
+            }
         }
 
         interface RuleInfo {

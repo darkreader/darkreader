@@ -87,7 +87,7 @@ export default function createStaticStylesheet(config: Theme, url: string, isTop
     }
 
     if (siteTheme) {
-        lines.push(`/* Theme for ${siteTheme.url.join(' ')} */`);
+        lines.push('/* Site theme */');
         lines.push(...ruleGenerators.map((gen) => gen(siteTheme, theme)!));
     }
 

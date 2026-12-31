@@ -10,7 +10,7 @@ import {getAbsoluteURL} from '../../utils/url';
 import {readImageDetailsCache, writeImageDetailsCache} from '../cache';
 import {logWarn, logInfo} from '../utils/log';
 
-import {getCSSURLs, getCSSURLValue, getCSSBaseBath, getRuleMediaText, escapeCSSURLValue} from './css-rules';
+import {getCSSURLs, getCSSURLValue, matchCSSURLs, getCSSBaseBath, getRuleMediaText, escapeCSSURLValue} from './css-rules';
 import type {ImageDetails} from './image';
 import {getImageDetails, getFilteredImageURL, getSolidColorImageURL, cleanImageProcessingCache, requestBlobURLCheck, isBlobURLCheckResultReady, tryConvertDataURLToBlobURL} from './image';
 import {modifyBackgroundColor, modifyBorderColor, modifyForegroundColor, modifyGradientColor, modifyShadowColor, clearColorModificationCache} from './modify-colors';
@@ -474,24 +474,15 @@ export function getBgImageModifier(
         }
 
         const gradients = parseGradient(value);
-        const urls = getCSSURLs(value);
+        const urls = matchCSSURLs(value);
 
         if (urls.length === 0 && gradients.length === 0) {
             return value;
         }
 
-        const getIndices = (matches: string[]) => {
-            let index = 0;
-            return matches.map((match) => {
-                const valueIndex = value.indexOf(match, index);
-                index = valueIndex + match.length;
-                return {match, index: valueIndex};
-            });
-        };
-
         const matches: BgImageMatches[] =
             (gradients.map((i) => ({type: 'gradient', ...i})) as BgImageMatches[])
-                .concat(getIndices(urls).map((i) => ({type: 'url', offset: 0, ...i})))
+                .concat(urls.map(({text, offset}) => ({type: 'url', match: text, index: offset, offset: 0})))
                 .sort((a, b) => a.index > b.index ? 1 : -1);
 
         const getGradientModifier = (gradient: ParsedGradient) => {

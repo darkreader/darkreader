@@ -1,33 +1,93 @@
-import {removeCSSComments} from './css-text';
+import {unescapeCSS} from './css-text';
 import {formatParsedCSS} from './format-css';
 import {isParsedStyleRule, parseCSS} from './parse-css';
 import type {ParsedAtRule, ParsedCSS, ParsedDeclaration, ParsedStyleRule} from './parse-css';
 
-const loadingRegex = /@import|(?:url|src|image-set)\(/i;
-const externalLoadingRegex = /@import|(?:src|image-set)\(|url\((?!\s*["']?\s*(?:data:|#))/i;
+const stringRegex = /(["'])((?:(?!\1)[^\\\n]|\\[\s\S]|\\$)*)(\1?)/y;
+const nameRegex = /((?:[\w\-]|[\u0080-\uffff]|\\(?:[0-9a-f]{1,6}[ \t\n]|[^\n]|$))+)(\(?)/iy;
+const quotedURLStartRegex = /[ \t\n]*(?=["'])/y;
+const unquotedURLRegex = /[ \t\n]*([^\\"'() \t\n]*(?:\\(?:[0-9a-f]{1,6}[ \t\n]|[^\n]|$)[^\\"'() \t\n]*)*)[ \t\n]*(\)|$)/iy;
+const invalidURLRegex = /[^\\)]*(?:\\[\s\S]?[^\\)]*)*(\)?)/y;
 
-function unescapeCSS(text: string): string {
-    return text.replace(/\\(?:([0-9a-f]{1,6})\s?|([\s\S]))/gi, (_, hex: string, char: string) => {
-        if (char) {
-            return char === '\n' ? '' : char;
+const localURLRegex = /^[ \t\n]*(?:data:|#)/i;
+const loadingFunctionRegex = /(?:url|src|image-set)$/;
+
+function inspectCSS(cssText: string): {isExternal: boolean; isUnclosed: boolean} {
+    const text = cssText.replace(/\r\n?|\f/g, '\n').replaceAll('\0', '\ufffd');
+    let index = 0;
+    let isUnclosed = false;
+
+    const read = (regex: RegExp) => {
+        regex.lastIndex = index;
+        const match = regex.exec(text);
+        if (match) {
+            index = regex.lastIndex;
         }
-        const code = parseInt(hex, 16);
-        return code <= 0x10ffff ? String.fromCodePoint(code) : '\ufffd';
-    });
-}
+        return match;
+    };
 
-function canLoadExternalResource(text: string): boolean {
-    return externalLoadingRegex.test(unescapeCSS(text));
-}
+    const readString = () => {
+        const [, , value, closing] = read(stringRegex)!;
+        isUnclosed ||= !closing;
+        return value;
+    };
 
-function hasUnclosedURL(text: string): boolean {
-    const withoutEscapedParens = text.replace(/\\(?:0{0,4}29\s?|\))/g, '');
-    const unescaped = unescapeCSS(withoutEscapedParens).toLowerCase();
-    return unescaped.lastIndexOf('url(') > unescaped.lastIndexOf(')');
+    const readURL = () => {
+        if (read(quotedURLStartRegex)) {
+            return readString();
+        }
+        const match = read(unquotedURLRegex);
+        if (match) {
+            isUnclosed ||= !match[2];
+            return match[1];
+        }
+        // Browsers ignore everything until the closing parenthesis
+        isUnclosed ||= !read(invalidURLRegex)![1];
+        return null;
+    };
+
+    let prevChar = '';
+    while (index < text.length) {
+        const char = text[index];
+        if (text.startsWith('/*', index)) {
+            const end = text.indexOf('*/', index + 2);
+            if (end < 0) {
+                isUnclosed = true;
+                break;
+            }
+            index = end + 2;
+            prevChar = '';
+            continue;
+        }
+        if (char === '"' || char === "'") {
+            readString();
+        } else {
+            const match = read(nameRegex);
+            if (match) {
+                const name = unescapeCSS(match[1]).toLowerCase();
+                const isFunction = Boolean(match[2]);
+                if (prevChar === '@' && name === 'import') {
+                    return {isExternal: true, isUnclosed};
+                }
+                if (isFunction && loadingFunctionRegex.test(name)) {
+                    const isURL = name === 'url' && prevChar !== '@' && prevChar !== '#';
+                    const url = isURL ? readURL() : '';
+                    if (url != null && !localURLRegex.test(unescapeCSS(url))) {
+                        return {isExternal: true, isUnclosed};
+                    }
+                }
+            } else {
+                index++;
+            }
+        }
+        prevChar = char;
+    }
+    return {isExternal: false, isUnclosed};
 }
 
 function shouldCommentOut(text: string): boolean {
-    return canLoadExternalResource(text) || hasUnclosedURL(text);
+    const {isExternal, isUnclosed} = inspectCSS(text);
+    return isExternal || isUnclosed;
 }
 
 function commentOutDeclarations(declarations: ParsedDeclaration[]) {
@@ -49,12 +109,15 @@ function commentOutRules(rules: ParsedCSS) {
 }
 
 export function disableExternalCSS(cssText: string): string {
-    const normalized = cssText.replace(/\r\n?|\f/g, '\n');
-    const isEverythingInComments = !loadingRegex.test(unescapeCSS(removeCSSComments(normalized)));
-    if (isEverythingInComments || !canLoadExternalResource(normalized)) {
+    if (!inspectCSS(cssText).isExternal) {
         return cssText;
     }
+    const normalized = cssText.replace(/\r\n?|\f/g, '\n');
     const parsed = parseCSS(normalized);
     commentOutRules(parsed);
-    return formatParsedCSS(parsed);
+    const result = formatParsedCSS(parsed);
+    if (inspectCSS(result).isExternal) {
+        return `/* ${normalized.replaceAll('*/', '* /')} */`;
+    }
+    return result;
 }

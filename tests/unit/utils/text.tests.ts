@@ -139,13 +139,14 @@ test('Disable external resources in CSS', () => {
     [
         '/* url(https://a.com) */ .b { top: 0; color: red } .a::before { content: "\\f101" }',
         '/* a */ .b { top: 0; background: url("data:image/gif;base64,XYZ") } .c { fill: url(#d) }',
+        '.a[title="url(x)"]::before { content: "@import url(//a.com)" } .b { top: 0 }',
     ].forEach((safe) => expect(disableExternalCSS(safe)).toEqual(safe));
 
     const result = disableExternalCSS([
         '@import "https://a.com/a.css"; @font-face { font-family: A; src: url(https://a.com/a.woff) }',
         '.a { color: red; background: url(//a.com/a.png); }',
         '.b { background: u\\72l(https://a.com/b.png); mask: IMAGE-SET("https://a.com/c.png" 1x) !important; --x: "*/"; }',
-        '.c[title="url(x)"] { color: red; content: "*/"; }',
+        '.c:is(url(x)) { color: red; content: "*/"; }',
         '@media print { .d { background-image: URL( \'/d.png\' ); color: blue } }',
         '.e { .f { background: url(f.png) } }',
     ].join('\n'));
@@ -164,7 +165,7 @@ test('Disable external resources in CSS', () => {
         '    /* background: u\\72l(https://a.com/b.png); */',
         '    /* mask: IMAGE-SET("https://a.com/c.png" 1x) !important; */',
         '}',
-        '/* .c[title="url(x)"] {',
+        '/* .c:is(url(x)) {',
         '    color: red;',
         '    content: "* /";',
         '} */',
@@ -190,4 +191,27 @@ test('Disable external resources in CSS', () => {
         '    /* b: src(() } .b { background: url(//a.com) } .c { ); */',
         '}',
     ].join('\n'));
+});
+
+test('Disable external resources in malformed CSS', () => {
+    const rule = 'background: url(https://a.com/);';
+    [
+        `.a { a: url(data:x; b: url('); ${rule} c: ') }`,
+        `.a { a: url(data:x\\)\\2\\29 9; b: url('); ${rule} c: ') }`,
+        `.a { a: url(data:x\\2\\)9; b: url('); ${rule} c: ') }`,
+        `.a { a: "/*\n; } * { ${rule} } /**/`,
+        `.a { a: "\r; ${rule} b: " }`,
+        `.a { a: url(/*); ${rule} b: "*/" }`,
+        `.a { color: url(data:x; } [url(y); } * { ${rule} } b] { top: 0 }`,
+        `.a { a: 1url(data: /*); ${rule} /**/ }`,
+        '@\\69mport "//a.com";',
+        '.a { background: \\75 rl(//a.com) }',
+        '.a { background: url(//a.com',
+        '.a { background: url(//a.com\\',
+    ].forEach((css) => {
+        const result = disableExternalCSS(css);
+        expect(result).not.toEqual(css);
+        expect(result.replace(/\/\*[\s\S]*?\*\//g, '')).not.toContain('a.com');
+        expect(disableExternalCSS(result)).toEqual(result);
+    });
 });

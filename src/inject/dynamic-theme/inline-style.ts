@@ -8,7 +8,7 @@ import {getAbsoluteURL} from '../../utils/url';
 import {iterateShadowHosts, createOptimizedTreeObserver, isReadyStateComplete, addReadyStateCompleteListener, addDOMReadyListener, isDOMReady, calculateLayout} from '../utils/dom';
 import {logWarn} from '../utils/log';
 
-import {iterateCSSDeclarations} from './css-rules';
+import {escapeCSSURLValue, iterateCSSDeclarations} from './css-rules';
 import {getImageDetails} from './image';
 import {getModifiableCSSDeclaration} from './modify-css';
 import type {CSSVariableModifier, ModifiedVarDeclaration} from './variables';
@@ -572,7 +572,7 @@ export function overrideInlineStyle(element: HTMLElement, theme: Theme, ignoreIn
         element.getAttribute('background') !== ''
     ) {
         const url = getAbsoluteURL(location.href, element.getAttribute('background') ?? '');
-        const value = `url("${url}")`;
+        const value = `url("${escapeCSSURLValue(url)}")`;
         overrideValue('background', '', 'background-image', 'background-image', url, value);
     }
 

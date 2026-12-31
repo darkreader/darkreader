@@ -1,4 +1,5 @@
 import {getParenthesesRange} from '../text';
+import {maskCSSStrings} from './css-text';
 
 const gradientLength = 'gradient'.length;
 const conicGradient = 'conic-';
@@ -17,8 +18,10 @@ export interface ParsedGradient {
 // Parse the value according to the specification.
 //
 // Specification: https://drafts.csswg.org/css-images-4/#gradients
-export function parseGradient(value: string): ParsedGradient[] {
+export function parseGradient(source: string): ParsedGradient[] {
     const result: ParsedGradient[] = [];
+
+    const value = maskCSSStrings(source);
 
     // Loop trough the value until we find the first `gradient` keyword.
     // We will be using the indexOf to find the keyword. From their on
@@ -57,11 +60,16 @@ export function parseGradient(value: string): ParsedGradient[] {
             break;
         }
 
+        if (value[index + gradientLength] !== '(') {
+            startIndex = index + gradientLength;
+            continue;
+        }
+
         // Now we know the type of gradient.
         // We can go parse the rest of the value as a gradient.
         const {start, end} = getParenthesesRange(value, index + gradientLength)!;
 
-        const match = value.substring(start + 1, end - 1);
+        const match = source.substring(start + 1, end - 1);
         startIndex = end + 1 + conicGradientLength;
 
         result.push({

@@ -1,6 +1,7 @@
 import type {Theme} from '../../definitions';
 import type {RGBA} from '../../utils/color';
 import {getRGBValues, parseColorWithCache} from '../../utils/color';
+import {joinCSSTokens, maskCSSStrings, removeCSSComments} from '../../utils/css-text/css-text';
 import {getParenthesesRange} from '../../utils/text';
 
 import {iterateCSSRules, iterateCSSDeclarations} from './css-rules';
@@ -685,17 +686,22 @@ function getVariableRange(input: string, searchStart = 0): Range | null {
 
 function getVariablesMatches(input: string): VariableMatch[] {
     const ranges: VariableMatch[] = [];
+    const masked = maskCSSStrings(input);
     let i = 0;
     let range: Range | null;
-    while ((range = getVariableRange(input, i))) {
+    while ((range = getVariableRange(masked, i))) {
         const {start, end} = range;
         ranges.push({start, end, value: input.substring(start, end)});
-        i = range.end + 1;
+        i = range.end;
     }
     return ranges;
 }
 
-function replaceVariablesMatches(input: string, replacer: (match: string, count: number) => string | null) {
+function replaceVariablesMatches(
+    input: string,
+    replacer: (match: string, count: number) => string | null,
+    join = (parts: string[]) => parts.join(''),
+) {
     const matches = getVariablesMatches(input);
     const matchesCount = matches.length;
     if (matchesCount === 0) {
@@ -704,15 +710,15 @@ function replaceVariablesMatches(input: string, replacer: (match: string, count:
 
     const inputLength = input.length;
     const replacements = matches.map((m) => replacer(m.value, matches.length));
-    const parts: Array<string | null> = [];
+    const parts: string[] = [];
     parts.push(input.substring(0, matches[0].start));
     for (let i = 0; i < matchesCount; i++) {
-        parts.push(replacements[i]);
+        parts.push(replacements[i] ?? '');
         const start = matches[i].end;
         const end = i < matchesCount - 1 ? matches[i + 1].start : inputLength;
         parts.push(input.substring(start, end));
     }
-    return parts.join('');
+    return join(parts);
 }
 
 function getVariableNameAndFallback(match: string) {
@@ -904,6 +910,10 @@ function tryModifyBorderColor(color: string, theme: Theme) {
 const MAX_VARIABLE_SUBSTITUTIONS = 100000;
 const MAX_VARIABLE_DEPTH = 1000;
 
+function removeComments(value: string) {
+    return value.includes('/*') ? removeCSSComments(value) : value;
+}
+
 function insertVarValues(source: string, varValues: Map<string, string>, stack = new Set<string>(), cache = new Map<string, string | null>(), depth = 0) {
     if (depth > MAX_VARIABLE_DEPTH) {
         return null;
@@ -921,7 +931,7 @@ function insertVarValues(source: string, varValues: Map<string, string>, stack =
                 if (isVarDependant(varValue)) {
                     inserted = insertVarValues(varValue, varValues, stack, cache, depth + 1);
                 } else {
-                    inserted = varValue;
+                    inserted = removeComments(varValue);
                 }
                 stack.delete(name);
                 cache.set(name, inserted);
@@ -940,7 +950,7 @@ function insertVarValues(source: string, varValues: Map<string, string>, stack =
         return inserted;
     };
 
-    const replaced = replaceVariablesMatches(source, matchReplacer);
+    const replaced = replaceVariablesMatches(removeComments(source), matchReplacer, joinCSSTokens);
     if (containsUnresolvedVar || replaced.length > MAX_VARIABLE_SUBSTITUTIONS) {
         return null;
     }

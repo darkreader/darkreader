@@ -1,6 +1,6 @@
 import type {Theme} from '../../definitions';
 import {forEach} from '../../utils/array';
-import {removeCSSComments} from '../../utils/css-text/css-text';
+import {cssStringRegex, removeCSSComments} from '../../utils/css-text/css-text';
 import {loadAsText} from '../../utils/network';
 import {isShadowDomSupported, isSafari, isFirefox} from '../../utils/platform';
 import {getAbsoluteURL, isRelativeHrefOnAbsolutePath} from '../../utils/url';
@@ -620,16 +620,15 @@ async function linkLoading(link: HTMLLinkElement, loadingId: number) {
     });
 }
 
+const importStringRegex = new RegExp(`^@import\\s*(${cssStringRegex.source})`, 'i');
+
 function getCSSImportURL(importDeclaration: string) {
-    const [cssURL] = getCSSURLs(importDeclaration);
-    if (cssURL) {
-        return getCSSURLValue(cssURL);
-    }
-    const stringMatch = importDeclaration.match(/@import\s*('(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*")/i);
+    const stringMatch = importDeclaration.match(importStringRegex);
     if (stringMatch) {
         return getCSSURLValue(stringMatch[1]);
     }
-    return '';
+    const [cssURL] = getCSSURLs(importDeclaration);
+    return cssURL ? getCSSURLValue(cssURL) : '';
 }
 
 const blockedUrls = new Set<string>();
@@ -690,6 +689,9 @@ async function loadTextUnchecked(url: string, isLoaded: boolean) {
 
 const MAX_CSS_IMPORT_DEPTH = 32;
 
+// Browsers ignore imports placed after other rules or inside of them
+const beforeImportRegex = /^(?:\s|<!--|-->|@charset\s+"[^"]*"\s*;|@layer\s[^;{}]*;)*$/i;
+
 async function replaceCSSImports(
     cssText: string,
     basePath: string,
@@ -701,26 +703,18 @@ async function replaceCSSImports(
     }
 
     cssText = removeCSSComments(cssText);
-    cssText = replaceCSSFontFace(cssText);
     cssText = replaceCSSRelativeURLsWithAbsolute(cssText, basePath);
 
     const importMatches = getCSSImports(cssText);
     let prev: {text: string; offset: number} | null = null;
-    let shouldIgnoreImportsInBetween = false;
+    let shouldIgnoreImports = false;
     let diff = 0;
     for (const match of importMatches) {
         let importedCSS: string;
         const prevImportEnd = prev ? (prev.offset + prev.text.length) : 0;
-        const nextImportStart = match.offset;
-        const openBraceIndex = cssText.indexOf('{', prevImportEnd);
-        const closeBraceIndex = cssText.indexOf('}', prevImportEnd);
-        if (
-            shouldIgnoreImportsInBetween || (
-                openBraceIndex >= 0 && openBraceIndex < nextImportStart &&
-                closeBraceIndex >= 0 && closeBraceIndex < nextImportStart
-            )
-        ) {
-            shouldIgnoreImportsInBetween = true;
+        shouldIgnoreImports ||= !beforeImportRegex.test(cssText.substring(prevImportEnd + diff, match.offset + diff));
+        if (shouldIgnoreImports || match.text.endsWith('}')) {
+            shouldIgnoreImports = true;
             importedCSS = '';
         } else {
             const importURL = getCSSImportURL(match.text);
@@ -754,7 +748,7 @@ async function replaceCSSImports(
         prev = match;
     }
 
-    cssText = cssText.trim();
+    cssText = replaceCSSFontFace(cssText).trim();
 
     return cssText;
 }

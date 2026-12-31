@@ -194,14 +194,22 @@ export function isRestrictedURL(url: URL): boolean {
     if (__TEST__) {
         return false;
     }
-    const {port, protocol} = url;
+    return (
+        url.protocol !== 'https:' ||
+        url.port !== '' ||
+        isLocalURL(url)
+    );
+}
+
+export function isLocalURL(url: URL): boolean {
+    if (__TEST__ || !['http:', 'https:'].includes(url.protocol)) {
+        return false;
+    }
     let hostname = url.hostname.replace(/\.+/g, '.');
     if (hostname.endsWith('.')) {
         hostname = hostname.slice(0, -1);
     }
     return (
-        protocol !== 'https:' ||
-        port !== '' ||
         !hostname.includes('.') ||
         localAliases.includes(hostname) ||
         localSubDomains.some((sub) => hostname.endsWith(sub)) ||

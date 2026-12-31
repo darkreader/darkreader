@@ -14,12 +14,13 @@ import {cssURLRegex, getCSSURLValue, getCSSBaseBath, getRuleMediaText, escapeCSS
 import type {ImageDetails} from './image';
 import {getImageDetails, getFilteredImageURL, getSolidColorImageURL, cleanImageProcessingCache, requestBlobURLCheck, isBlobURLCheckResultReady, tryConvertDataURLToBlobURL} from './image';
 import {modifyBackgroundColor, modifyBorderColor, modifyForegroundColor, modifyGradientColor, modifyShadowColor, clearColorModificationCache} from './modify-colors';
-import {isImageBlocked} from './network';
+import {checkImageBlocked, isImageBlocked} from './network';
 import {getSheetScope} from './style-scope';
 import type {CSSVariableModifier, VariablesStore} from './variables';
 
 
 declare const __CHROMIUM_MV3__: boolean;
+declare const __FIREFOX_MV2__: boolean;
 
 export type CSSValueModifier = (theme: Theme) => string | Promise<string | null>;
 
@@ -419,6 +420,47 @@ export function checkImageSelectors(node: Element | Document | ShadowRoot): void
     }
 }
 
+function getRuleAbsoluteUrl(url: string, rule: CSSStyleRule): string {
+    const {parentStyleSheet} = rule;
+    const ownerNode = parentStyleSheet?.ownerNode;
+    const baseURL = (parentStyleSheet && parentStyleSheet.href) ?
+        getCSSBaseBath(parentStyleSheet.href) :
+        ownerNode?.baseURI || location.origin;
+    return getAbsoluteURL(baseURL, url);
+}
+
+async function waitForMatchingElement(rule: CSSStyleRule): Promise<void> {
+    const {parentStyleSheet} = rule;
+    const scope = (parentStyleSheet && getSheetScope(parentStyleSheet)) ?? document;
+    const selector = rule.selectorText?.replaceAll('::before', '').replaceAll('::after', '');
+    if (!selector || scope.querySelector(selector)) {
+        return;
+    }
+    await new Promise<void>((resolve) => {
+        if (imageSelectorQueue.has(selector)) {
+            imageSelectorQueue.get(selector)!.push(resolve);
+        } else {
+            imageSelectorQueue.set(selector, [resolve]);
+        }
+    });
+}
+
+function getIgnoredImageModifier(value: string, rule: CSSStyleRule): string | CSSValueModifier {
+    const urls = getMatches(cssURLRegex, value)
+        .map((match) => getCSSURLValue(match))
+        .filter((url) => url && !url.startsWith('data:'))
+        .map((url) => getRuleAbsoluteUrl(url, rule))
+        .filter((url) => new URL(url).origin !== location.origin);
+    if (urls.length === 0) {
+        return value;
+    }
+    return async () => {
+        await waitForMatchingElement(rule);
+        const results = await Promise.all(urls.map(checkImageBlocked));
+        return results.includes(true) ? 'none' : value;
+    };
+}
+
 export function getBgImageModifier(
     value: string,
     rule: CSSStyleRule,
@@ -428,7 +470,7 @@ export function getBgImageModifier(
 ): string | CSSValueModifier | null {
     try {
         if (shouldIgnoreImage(rule.selectorText, ignoreImageSelectors)) {
-            return value;
+            return __FIREFOX_MV2__ ? getIgnoredImageModifier(value, rule) : value;
         }
 
         const gradients = parseGradient(value);
@@ -496,37 +538,14 @@ export function getBgImageModifier(
 
             let url = getCSSURLValue(urlValue);
             const isURLEmpty = url.length === 0;
-            const {parentStyleSheet} = rule;
-            const ownerNode = parentStyleSheet?.ownerNode;
-            const scope = (parentStyleSheet && getSheetScope(parentStyleSheet)) ?? document;
-            const baseURL = (parentStyleSheet && parentStyleSheet.href) ?
-                getCSSBaseBath(parentStyleSheet.href) :
-                ownerNode?.baseURI || location.origin;
-            url = getAbsoluteURL(baseURL, url);
+            url = getRuleAbsoluteUrl(url, rule);
 
             return async (theme: Theme): Promise<string | null> => {
                 if (isURLEmpty) {
                     return "url('')";
                 }
 
-                let selector = rule.selectorText;
-                if (selector) {
-                    if (selector.includes('::before')) {
-                        selector = selector.replaceAll('::before', '');
-                    }
-                    if (selector.includes('::after')) {
-                        selector = selector.replaceAll('::after', '');
-                    }
-                    if (!scope.querySelector(selector)) {
-                        await new Promise<void>((resolve) => {
-                            if (imageSelectorQueue.has(selector)) {
-                                imageSelectorQueue.get(selector)!.push(resolve);
-                            } else {
-                                imageSelectorQueue.set(selector, [resolve]);
-                            }
-                        });
-                    }
-                }
+                await waitForMatchingElement(rule);
 
                 let imageDetails: ImageDetails | null = null;
                 if (imageDetailsCache.has(url)) {

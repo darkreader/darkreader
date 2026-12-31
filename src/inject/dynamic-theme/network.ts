@@ -1,6 +1,6 @@
 import type {MessageBGtoCS, MessageCStoBG} from '../../definitions';
 import {MessageTypeBGtoCS, MessageTypeCStoBG} from '../../utils/message';
-import {countRequestFailure, hasTooManyFailures, loadAsDataURL, loadAsText, readResponseAsDataURL, REDIRECT_ERROR, shouldIgnoreCors} from '../../utils/network';
+import {countRequestFailure, hasTooManyFailures, isLocalURL, loadAsDataURL, loadAsText, readResponseAsDataURL, REDIRECT_ERROR, shouldIgnoreCors} from '../../utils/network';
 import {generateUID} from '../../utils/uid';
 
 declare const __CHROMIUM_MV2__: boolean;
@@ -91,8 +91,17 @@ document.addEventListener('securitypolicyviolation', (e) => {
     }
 }, true);
 
+function shouldBlockImage(url: string): boolean {
+    try {
+        const pageURL = self.origin === 'null' ? location.href : self.origin;
+        return isLocalURL(new URL(url)) && !isLocalURL(new URL(pageURL));
+    } catch (err) {
+        return false;
+    }
+}
+
 export function isImageBlocked(url: string): boolean {
-    return blockedImages.has(url.split('#')[0]);
+    return blockedImages.has(url.split('#')[0]) || (__FIREFOX_MV2__ && shouldBlockImage(url));
 }
 
 let canUseProxy = false;
@@ -127,6 +136,35 @@ async function canLoadImage(url: string): Promise<boolean> {
         return await canPageLoadImage(url);
     }
     return true;
+}
+
+const blockedImageChecks = new Map<string, Promise<boolean>>();
+
+async function tryLoadImage(url: string): Promise<boolean> {
+    if (!isImageBlocked(url)) {
+        await canLoadImage(url);
+        await new Promise((resolve) => setTimeout(resolve));
+    }
+    return isImageBlocked(url);
+}
+
+export function checkImageBlocked(url: string): Promise<boolean> {
+    let check = blockedImageChecks.get(url);
+    if (!check) {
+        check = tryLoadImage(url);
+        blockedImageChecks.set(url, check);
+    }
+    return check;
+}
+
+const failedImages = new Set<string>();
+
+function countImageFailure(request: FetchRequest): void {
+    if (isImageBlocked(request.url) || failedImages.has(request.url)) {
+        return;
+    }
+    failedImages.add(request.url);
+    countRequestFailure(request.origin, !chrome?.extension?.inIncognitoContext);
 }
 
 async function canLoadCSS(url: string): Promise<boolean> {
@@ -193,11 +231,16 @@ export async function bgFetch(request: FetchRequest): Promise<string> {
         return (window as any).DarkReader.Plugins.fetch(request);
     }
     const parsedURL = new URL(request.url);
+    const isImage = request.responseType === 'data-url';
     if (shouldIgnoreCors(parsedURL)) {
+        if (__FIREFOX_MV2__ && isImage) {
+            await checkImageBlocked(request.url);
+        }
         throw new Error('Cross-origin limit reached');
     }
-    if (request.responseType === 'data-url' && !(await canLoadImage(request.url))) {
+    if (isImage && !(await canLoadImage(request.url))) {
         await new Promise((resolve) => setTimeout(resolve));
+        countImageFailure(request);
         throw new Error(`Image loading blocked ${request.url}`);
     }
     const originLoadable = isLoadable(parsedURL);

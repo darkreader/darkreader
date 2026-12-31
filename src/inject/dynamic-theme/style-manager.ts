@@ -8,7 +8,7 @@ import {readCSSFetchCache, writeCSSFetchCache} from '../cache';
 import {watchForNodePosition, removeNode, iterateShadowHosts, addReadyStateCompleteListener} from '../utils/dom';
 import {logInfo, logWarn} from '../utils/log';
 
-import {replaceCSSRelativeURLsWithAbsolute, replaceCSSFontFace, getCSSURLValue, getCSSImports, cssURLRegex, getCSSBaseBath, ignoredMedia} from './css-rules';
+import {replaceCSSRelativeURLsWithAbsolute, replaceCSSFontFace, getCSSURLValue, getCSSImports, getCSSURLs, getCSSBaseBath, ignoredMedia} from './css-rules';
 import {getStyleInjectionMode, injectStyleAway} from './injection';
 import {bgFetch} from './network';
 import {createStyleSheetModifier} from './stylesheet-modifier';
@@ -618,9 +618,9 @@ async function linkLoading(link: HTMLLinkElement, loadingId: number) {
 }
 
 function getCSSImportURL(importDeclaration: string) {
-    const urlMatch = importDeclaration.match(cssURLRegex);
-    if (urlMatch) {
-        return getCSSURLValue(urlMatch[0]);
+    const [cssURL] = getCSSURLs(importDeclaration);
+    if (cssURL) {
+        return getCSSURLValue(cssURL);
     }
     const stringMatch = importDeclaration.match(/@import\s*('(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*")/i);
     if (stringMatch) {

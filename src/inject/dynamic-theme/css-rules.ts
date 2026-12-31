@@ -1,5 +1,5 @@
 import {forEach} from '../../utils/array';
-import {createCSSMatcher, createCSSReplacer} from '../../utils/css-text/css-text';
+import {createCSSMatcher, createCSSReplacer, cssStringRegex} from '../../utils/css-text/css-text';
 import {isContainerRuleSupported, isLayerRuleSupported, isSafari} from '../../utils/platform';
 import {escapeRegExpSpecialChars} from '../../utils/text';
 import {parseURL, getAbsoluteURL} from '../../utils/url';
@@ -150,8 +150,10 @@ function handleEmptyShorthand(shorthand: string, style: CSSStyleDeclaration, ite
     }
 }
 
-export const cssURLRegex = /url\((?:'(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*"|(?:\\[\s\S]|[^)\\])*?)\)/g;
-const cssImportRegex = /@import\s*(?:url\((?:'(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*"|(?:\\[\s\S]|[^)\\])*)\)|'(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*")[^;{]*(?:;|\{[^}]*\})?/gi;
+const cssURLRegex = /url\((?:'(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*"|(?:\\[\s\S]|[^)\\])*?)\)/g;
+const cssImportRegex = /@import\s*(?:url\((?:'(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*"|(?:\\[\s\S]|[^)\\])*)\)|'(?:\\[\s\S]|[^'\\])*'|"(?:\\[\s\S]|[^"\\])*")[^;{]*(?:;|\{[^}]*(?:\}|$))?/gi;
+const unclosedURLRegex = /url\([\s\S]*/;
+const unclosedImportRegex = /@import\s*url\([\s\S]*/;
 
 // First try to extract the CSS URL value. Then do some post fixes, like unescaping
 // backslashes in the URL. (Chromium don't handle this natively). Remove all newlines
@@ -170,9 +172,15 @@ export function escapeCSSURLValue(url: string): string {
     return url.replace(/[\\"']/g, '\\$&').replace(/[\n\r]+/g, '');
 }
 
-export const getCSSImports = createCSSMatcher(cssImportRegex);
+export const getCSSImports = createCSSMatcher(cssImportRegex, unclosedImportRegex);
 
-const replaceCSSUrls = createCSSReplacer(cssURLRegex);
+const matchCSSURLs = createCSSMatcher(cssURLRegex, unclosedURLRegex);
+
+export function getCSSURLs(cssText: string): string[] {
+    return matchCSSURLs(cssText).map(({text}) => text);
+}
+
+const replaceCSSUrls = createCSSReplacer(cssURLRegex, unclosedURLRegex);
 
 export function replaceCSSRelativeURLsWithAbsolute($css: string, cssBasePath: string): string {
     return replaceCSSUrls($css, (match) => {
@@ -187,7 +195,8 @@ export function replaceCSSRelativeURLsWithAbsolute($css: string, cssBasePath: st
     });
 }
 
-const replaceCSSFontFaces = createCSSReplacer(/@font-face\s*{[^}"']*(?:(?:"[^"\\]*(?:\\[\s\S][^"\\]*)*"|'[^'\\]*(?:\\[\s\S][^'\\]*)*')[^}"']*)*}/g);
+const fontFaceRegex = new RegExp(`@font-face\\s*{(?:${cssStringRegex.source}|\\\\[\\s\\S]|[^}"'\\\\]+|["'\\\\])*(?:}|$)`, 'g');
+const replaceCSSFontFaces = createCSSReplacer(fontFaceRegex);
 
 export function replaceCSSFontFace($css: string): string {
     return replaceCSSFontFaces($css, () => '');

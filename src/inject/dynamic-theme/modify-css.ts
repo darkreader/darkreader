@@ -10,7 +10,7 @@ import {getAbsoluteURL} from '../../utils/url';
 import {readImageDetailsCache, writeImageDetailsCache} from '../cache';
 import {logWarn, logInfo} from '../utils/log';
 
-import {cssURLRegex, getCSSURLValue, getCSSBaseBath, getRuleMediaText, escapeCSSURLValue} from './css-rules';
+import {getCSSURLs, getCSSURLValue, getCSSBaseBath, getRuleMediaText, escapeCSSURLValue} from './css-rules';
 import type {ImageDetails} from './image';
 import {getImageDetails, getFilteredImageURL, getSolidColorImageURL, cleanImageProcessingCache, requestBlobURLCheck, isBlobURLCheckResultReady, tryConvertDataURLToBlobURL} from './image';
 import {modifyBackgroundColor, modifyBorderColor, modifyForegroundColor, modifyGradientColor, modifyShadowColor, clearColorModificationCache} from './modify-colors';
@@ -446,7 +446,7 @@ async function waitForMatchingElement(rule: CSSStyleRule): Promise<void> {
 }
 
 function getIgnoredImageModifier(value: string, rule: CSSStyleRule): string | CSSValueModifier {
-    const urls = getMatches(cssURLRegex, value)
+    const urls = getCSSURLs(value)
         .map((match) => getCSSURLValue(match))
         .filter((url) => url && !url.startsWith('data:'))
         .map((url) => getRuleAbsoluteUrl(url, rule))
@@ -474,7 +474,7 @@ export function getBgImageModifier(
         }
 
         const gradients = parseGradient(value);
-        const urls = getMatches(cssURLRegex, value);
+        const urls = getCSSURLs(value);
 
         if (urls.length === 0 && gradients.length === 0) {
             return value;

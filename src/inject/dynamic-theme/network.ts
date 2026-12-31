@@ -69,7 +69,7 @@ function isReachable(url: URL): Promise<boolean> {
     return result;
 }
 
-function waitForElementLoad(element: HTMLImageElement | SVGImageElement | HTMLLinkElement, startLoading: () => void): Promise<boolean> {
+function waitForElementLoad(element: HTMLImageElement | SVGImageElement | HTMLLinkElement, startLoading: () => boolean | void): Promise<boolean> {
     return new Promise((resolve) => {
         const done = (loaded: boolean) => {
             clearTimeout(timeout);
@@ -80,7 +80,9 @@ function waitForElementLoad(element: HTMLImageElement | SVGImageElement | HTMLLi
         const timeout = setTimeout(() => done(false), REACH_TIMEOUT);
         element.onload = (e) => e.isTrusted && done(true);
         element.onerror = (e) => (e as Event).isTrusted && done(false);
-        startLoading();
+        if (startLoading() === false) {
+            done(false);
+        }
     });
 }
 
@@ -127,6 +129,7 @@ async function canPageLoadImage(url: string): Promise<boolean> {
     image.dataset.url = url;
     const loaded = await waitForElementLoad(image, () => {
         document.dispatchEvent(new MouseEvent('__darkreader__imageCheckRequest', {relatedTarget: image}));
+        return image.hasAttribute('src');
     });
     return loaded && image.naturalWidth > 0 && image.currentSrc === new URL(url).href;
 }
@@ -177,26 +180,71 @@ function countImageFailure(request: FetchRequest): void {
     countRequestFailure(request.origin, !chrome?.extension?.inIncognitoContext);
 }
 
-async function canLoadCSS(url: string): Promise<boolean> {
-    const link = document.createElement('link');
-    link.classList.add('darkreader');
-    link.rel = 'stylesheet';
-    link.media = 'not all';
-    link.href = url;
+type CSSCheckResult = 'loaded' | 'failed' | 'unavailable';
+
+const removeHash = (url: string) => url.split('#')[0];
+
+function createPageLink(url: string): HTMLLinkElement {
+    if (__CHROMIUM_MV2__ || __CHROMIUM_MV3__) {
+        const link = document.createElement('link');
+        link.classList.add('darkreader');
+        link.rel = 'stylesheet';
+        link.media = 'not all';
+        link.dataset.url = url;
+        return link;
+    }
+    const container = document.createElement('div');
+    const href = url.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+    container.innerHTML = `<link class="darkreader" rel="stylesheet" media="not all" href="${href}">`;
+    return container.firstElementChild as HTMLLinkElement;
+}
+
+async function tryLoadCSS(url: string): Promise<CSSCheckResult> {
+    const link = createPageLink(url);
+    const attrCount = link.hasAttribute('href') ? 0 : 1;
+    let isAvailable = true;
     let wasModified = false;
     const observer = new MutationObserver(() => {
         wasModified = true;
     });
     observer.observe(link, {attributes: true});
     const loaded = await waitForElementLoad(link, () => {
-        (document.head || document.documentElement).appendChild(link);
+        if (attrCount === 0) {
+            (document.head || document.documentElement).appendChild(link);
+        } else {
+            document.dispatchEvent(new MouseEvent('__darkreader__cssCheckRequest', {relatedTarget: link}));
+        }
+        isAvailable = link.isConnected;
+        wasModified = observer.takeRecords().length !== attrCount;
+        return isAvailable;
     });
-    if (observer.takeRecords().length > 0) {
-        wasModified = true;
-    }
+    wasModified ||= observer.takeRecords().length > 0;
     observer.disconnect();
+    const isExpected = removeHash(link.sheet?.href ?? '') === removeHash(new URL(url).href);
     link.remove();
-    return loaded && !wasModified;
+    if (!isAvailable) {
+        return 'unavailable';
+    }
+    return loaded && !wasModified && isExpected ? 'loaded' : 'failed';
+}
+
+const cssChecks = new Map<string, Promise<CSSCheckResult>>();
+
+export function checkCSSLoading(url: string): Promise<CSSCheckResult> {
+    if (!__CHROMIUM_MV2__ && !__CHROMIUM_MV3__ && !__FIREFOX_MV2__ && !__THUNDERBIRD__) {
+        return Promise.resolve('loaded');
+    }
+    let check = cssChecks.get(url);
+    if (!check) {
+        check = tryLoadCSS(url).then((result) => {
+            if (result !== 'loaded') {
+                cssChecks.delete(url);
+            }
+            return result;
+        });
+        cssChecks.set(url, check);
+    }
+    return check;
 }
 
 function sendFetchMessage(request: FetchRequest, originLoadable: boolean): Promise<string> {
@@ -287,7 +335,7 @@ export async function bgFetch(request: FetchRequest): Promise<string> {
             if (hasServiceWorker()) {
                 return await fetchContent(request);
             }
-            if (request.responseType === 'text' && !(await canLoadCSS(request.url))) {
+            if (request.responseType === 'text' && (await checkCSSLoading(request.url)) !== 'loaded') {
                 throw new Error('Cross-origin limit reached');
             }
             if (hasServiceWorker()) {
@@ -305,7 +353,7 @@ export async function bgFetch(request: FetchRequest): Promise<string> {
             throw err;
         }
     }
-    if (__THUNDERBIRD__ && request.responseType === 'text' && !(await canLoadCSS(request.url))) {
+    if (__THUNDERBIRD__ && request.responseType === 'text' && (await checkCSSLoading(request.url)) !== 'loaded') {
         throw new Error('Cross-origin limit reached');
     }
     if (!__CHROMIUM_MV2__ && !__CHROMIUM_MV3__) {

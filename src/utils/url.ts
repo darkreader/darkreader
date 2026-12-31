@@ -6,7 +6,7 @@ declare const __THUNDERBIRD__: boolean;
 
 let anchor: HTMLAnchorElement;
 
-export const parsedURLCache = new Map<string, URL>();
+export const parsedURLCache = new Map<string, Map<string, URL>>();
 
 function fixBaseURL($url: string): string {
     if (!anchor) {
@@ -17,17 +17,17 @@ function fixBaseURL($url: string): string {
 }
 
 export function parseURL($url: string, $base: string | null = null): URL {
-    const key = `${$url}${$base ? `;${$base}` : ''}`;
-    if (parsedURLCache.has(key)) {
-        return parsedURLCache.get(key)!;
+    const base = $base ?? '';
+    let cache = parsedURLCache.get(base);
+    if (!cache) {
+        cache = new Map();
+        parsedURLCache.set(base, cache);
     }
-    if ($base) {
-        const parsedURL = new URL($url, fixBaseURL($base));
-        parsedURLCache.set(key, parsedURL);
-        return parsedURL;
+    let parsedURL = cache.get($url);
+    if (!parsedURL) {
+        parsedURL = base ? new URL($url, fixBaseURL(base)) : new URL(fixBaseURL($url));
+        cache.set($url, parsedURL);
     }
-    const parsedURL = new URL(fixBaseURL($url));
-    parsedURLCache.set($url, parsedURL);
     return parsedURL;
 }
 

@@ -463,13 +463,15 @@ export default class TabManager {
             .filter((tab) => !TabManager.tabs[tab.id!])
             .forEach((tab) => {
                 if (__CHROMIUM_MV3__) {
-                    chrome.scripting.executeScript({
-                        target: {
-                            tabId: tab.id!,
-                            allFrames: true,
-                        },
-                        files: ['/inject/index.js'],
-                    }, () => logInfo('Could not update content script in tab', tab, chrome.runtime.lastError));
+                    const target = {tabId: tab.id!, allFrames: true};
+                    const onInjected = () => {
+                        const {lastError} = chrome.runtime;
+                        lastError && logInfo('Could not update content script in tab', tab, lastError);
+                    };
+                    chrome.scripting.executeScript({target, files: ['/inject/proxy.js'], world: 'MAIN'}, () => {
+                        onInjected();
+                        chrome.scripting.executeScript({target, files: ['/inject/index.js']}, onInjected);
+                    });
                 } else {
                     chrome.tabs.executeScript(tab.id!, {
                         runAt: 'document_start',

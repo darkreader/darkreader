@@ -231,6 +231,14 @@ export function injectProxy(enableStyleSheetsProxy: boolean, enableCustomElement
 
     documentEventListener('__darkreader__imageCheckRequest', checkImage);
 
+    function checkCSS(e: MouseEvent) {
+        const link = e.relatedTarget as HTMLLinkElement;
+        link.href = link.dataset.url!;
+        (document.head || document.documentElement).append(link);
+    }
+
+    documentEventListener('__darkreader__cssCheckRequest', checkCSS);
+
     if (enableStyleSheetsProxy) {
         overrideProperty(Document, 'styleSheets', {
             get: (native) => function () {

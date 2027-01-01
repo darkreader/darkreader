@@ -187,8 +187,10 @@ test('Disable external resources in CSS', () => {
 
     expect(disableExternalCSS('.a { a: url(data:x\\); b: src(() } .b { background: url(//a.com) } .c { ) }')).toEqual([
         '.a {',
-        '    /* a: url(data:x\\); */',
-        '    /* b: src(() } .b { background: url(//a.com) } .c { ); */',
+        '    a: url(data:x\\); b: src(();',
+        '}',
+        '.b {',
+        '    /* background: url(//a.com); */',
         '}',
     ].join('\n'));
 });

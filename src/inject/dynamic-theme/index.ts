@@ -13,7 +13,7 @@ import {removeNode, watchForNodePosition, iterateShadowHosts, isDOMReady, remove
 import {logInfo, logWarn} from '../utils/log';
 
 import type {AdoptedStyleSheetManager} from './adopted-style-manger';
-import {createAdoptedStyleSheetOverride, canHaveAdoptedStyleSheets} from './adopted-style-manger';
+import {createAdoptedStyleSheetOverride, canHaveAdoptedStyleSheets, getAdoptedSheets} from './adopted-style-manger';
 import {combineFixes, findRelevantFix} from './fixes';
 import {getStyleInjectionMode, injectStyleAway, removeStyleContainer} from './injection';
 import {overrideInlineStyle, getInlineImageRules, getInlineOverrideStyle, watchForInlineStyles, stopWatchingForInlineStyles, INLINE_STYLE_SELECTOR} from './inline-style';
@@ -21,17 +21,18 @@ import {changeMetaThemeColorWhenAvailable, restoreMetaThemeColor} from './meta-t
 import {modifyBackgroundColor, modifyBorderColor, modifyForegroundColor} from './modify-colors';
 import {getModifiedUserAgentStyle, getModifiedFallbackStyle, cleanModificationCache, getSelectionColor, setFilterSelectorHandler} from './modify-css';
 import {clearColorPalette, getColorPalette, registerVariablesSheet, releaseVariablesSheet} from './palette';
-import {mediaFilterSelectors, cleanFilterSelectors, addFilterSelector} from './selectors';
+import {cleanFilterSelectors, addFilterSelector, getFilterSelectors} from './selectors';
 import type {FilterSelectorsCollection} from './selectors';
 import type {StyleElement, StyleManager} from './style-manager';
 import {manageStyle, getManageableStyles, cleanLoadingLinks, setIgnoredCSSURLs} from './style-manager';
 import {injectProxy} from './stylesheet-proxy';
+import type {StyleSource} from './style-scope';
 import {variablesStore} from './variables';
 import {watchForStyleChanges, stopWatchingForStyleChanges} from './watch';
 
 export {createFallbackFactory} from './modify-css';
 
-import {createExtendedStaticStyleInjector, removeExtendedFallback, removeExtendedStaticOverrides, reuseStaticStyleOverrides, updateExtendedStaticStyle} from '@plus/dynamic/inject';
+import {createExtendedStaticStyleInjector, removeExtendedFallback, removeExtendedStaticOverrides, reuseStaticStyleOverrides, updateExtendedInversionStyle, updateExtendedStaticStyle} from '@plus/dynamic/inject';
 
 declare const __TEST__: boolean;
 declare const __CHROMIUM_MV3__: boolean;
@@ -144,36 +145,60 @@ function createStaticStyleInjector() {
 
 let staticStyleInjector: StaticStyleInjector | null;
 
-const scheduleInversionStyleUpdate = throttle(() => {
+function updateInversionStyle(root: Document | ShadowRoot) {
+    const cssText = getInversionStyleValue(root);
     if (__PLUS__) {
-        const cssText = getInversionStyleValue();
-        updateExtendedStaticStyle('invert', cssText);
+        updateExtendedInversionStyle(root, cssText);
         return;
     }
 
-    const invertStyle = document.head?.querySelector<HTMLStyleElement>('.darkreader--invert');
-    if (invertStyle) {
-        invertStyle.textContent = getInversionStyleValue();
+    const parent = root instanceof Document ? root.head : root;
+    const invertStyle = parent?.querySelector<HTMLStyleElement>('.darkreader--invert');
+    if (invertStyle && invertStyle.textContent !== cssText) {
+        invertStyle.textContent = cssText;
     }
-    shadowRootsWithOverrides.forEach((root) => {
-        const shadowInvertStyle = root.querySelector<HTMLStyleElement>('.darkreader--invert');
-        if (shadowInvertStyle) {
-            shadowInvertStyle.textContent = getInversionStyleValue();
-        }
-    });
+}
+
+const scheduleInversionStyleUpdate = throttle(() => {
+    updateInversionStyle(document);
+    shadowRootsWithOverrides.forEach((root) => updateInversionStyle(root));
 });
 
-setFilterSelectorHandler((selector, type, media) => {
-    const changed = addFilterSelector(selector, type, media);
+setFilterSelectorHandler((source, selector, type, media) => {
+    const changed = addFilterSelector(source, selector, type, media);
     if (changed) {
         scheduleInversionStyleUpdate();
     }
 });
 
-function getInversionStyleValue(): string {
+variablesStore.setOnVarFilterChange(() => scheduleInversionStyleUpdate());
+
+function getStyleSources(root: Document | ShadowRoot): StyleSource[] {
+    return canHaveAdoptedStyleSheets(root) ? [root, ...toArray(getAdoptedSheets(root))] : [root];
+}
+
+function getStyleScopes(root: Document | ShadowRoot): StyleSource[][] {
+    const scopes: StyleSource[][] = [];
+    let node: Node | null = root;
+    while (node instanceof ShadowRoot) {
+        scopes.push(getStyleSources(node));
+        node = node.host.getRootNode();
+    }
+    if (node instanceof Document) {
+        scopes.push(getStyleSources(node));
+    }
+    return scopes;
+}
+
+function getInversionStyleValue(root: Document | ShadowRoot): string {
     if (!theme) {
         return '';
     }
+
+    const mediaFilterSelectors = getFilterSelectors(
+        getStyleSources(root),
+        variablesStore.getVarFilterSelectors(() => getStyleScopes(root)),
+    );
 
     const rules: string[] = [];
 
@@ -318,7 +343,7 @@ function createStaticStyleOverrides() {
     staticStyleInjector.inject('fallback', getModifiedFallbackStyle(theme!, {strict: true}), 'beginning');
     staticStyleInjector.inject('user-agent', getModifiedUserAgentStyle(theme!, isIFrame!, theme!.styleSystemControls), 'beginning');
     staticStyleInjector.inject('text', theme!.useFont || theme!.textStroke > 0 ? createTextStyle(theme!) : '', 'beginning');
-    staticStyleInjector.inject('invert', getInversionStyleValue(), 'beginning');
+    staticStyleInjector.inject('invert', getInversionStyleValue(document), 'beginning');
     staticStyleInjector.inject('inline', getInlineOverrideStyle(), 'beginning');
     if (__FIREFOX_MV2__) {
         createInlineImageStyle();
@@ -366,7 +391,7 @@ function createShadowStaticStyleOverridesInner(root: ShadowRoot) {
     root.insertBefore(overrideStyle, inlineStyle.nextSibling);
 
     const invertStyle = createOrUpdateStyle('darkreader--invert', root);
-    invertStyle.textContent = getInversionStyleValue();
+    invertStyle.textContent = getInversionStyleValue(root);
     root.insertBefore(invertStyle, overrideStyle.nextSibling);
     shadowRootsWithOverrides.add(root);
 }
@@ -394,6 +419,8 @@ function delayedCreateShadowStaticStyleOverrides(root: ShadowRoot): void {
 function createShadowStaticStyleOverrides(root: ShadowRoot) {
     if (__PLUS__) {
         reuseStaticStyleOverrides(root);
+        updateInversionStyle(root);
+        shadowRootsWithOverrides.add(root);
         return;
     }
 
@@ -581,6 +608,7 @@ function handleAdoptedStyleSheets(node: ShadowRoot | Document) {
             });
             variablesStore.matchVariablesAndDependents();
             newManger.render(theme!, ignoredImageAnalysisSelectors);
+            updateInversionStyle(node);
         });
     }
 }
@@ -1054,6 +1082,7 @@ export function removeDynamicTheme(): void {
     shadowRootsWithOverrides.forEach((root) => {
         removeNode(root.querySelector('.darkreader--inline'));
         removeNode(root.querySelector('.darkreader--override'));
+        removeNode(root.querySelector('.darkreader--invert'));
     });
     shadowRootsWithOverrides.clear();
     forEach(styleManagers.keys(), (el) => removeManager(el));

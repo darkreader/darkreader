@@ -10,6 +10,9 @@ export function createExtendedStaticStyleInjector(_root: Document | ShadowRoot):
 export function updateExtendedStaticStyle(_id: string, _text: string) {
 }
 
+export function updateExtendedInversionStyle(_root: Document | ShadowRoot, _text: string) {
+}
+
 export function reuseStaticStyleOverrides(_root: ShadowRoot) {
 }
 

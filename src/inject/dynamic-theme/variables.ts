@@ -6,8 +6,10 @@ import {getParenthesesRange} from '../../utils/text';
 
 import {iterateCSSRules, iterateCSSDeclarations} from './css-rules';
 import {modifyBackgroundColor, modifyBorderColor, modifyForegroundColor} from './modify-colors';
-import {getBgImageModifier, getShadowModifierWithInfo, isFilterCompatibleProp, pushFilterSelector} from './modify-css';
+import {getBgImageModifier, getShadowModifierWithInfo, isFilterCompatibleProp} from './modify-css';
 import type {CSSValueModifier, FilterType} from './modify-css';
+import {getRuleSource} from './style-scope';
+import type {StyleSource} from './style-scope';
 
 export interface ModifiedVarDeclaration {
     property: string;
@@ -43,8 +45,10 @@ export class VariablesStore {
     private changedTypeVars = new Set<string>();
     private typeChangeSubscriptions = new Map<string, Set<() => void>>();
     private unstableVarValues = new Map<string, string>();
-    private varFilterTypes = new Map<string, FilterType>();
-    private notifyingVarFilterTypes = new Set<string>();
+    private varFilterTypes = new WeakMap<StyleSource, Map<string, Set<FilterType>>>();
+    private filterVarDependants = new WeakMap<StyleSource, Map<string, {selector: string; sourceValue: string}>>();
+    private hasVarFilterTypes = false;
+    private onVarFilterChange: (() => void) | null = null;
     private varsChanged = false;
     private onRootVariableDefined: () => void;
 
@@ -62,8 +66,9 @@ export class VariablesStore {
         this.changedTypeVars.clear();
         this.typeChangeSubscriptions.clear();
         this.unstableVarValues.clear();
-        this.varFilterTypes.clear();
-        this.notifyingVarFilterTypes.clear();
+        this.varFilterTypes = new WeakMap();
+        this.filterVarDependants = new WeakMap();
+        this.hasVarFilterTypes = false;
     }
 
     private isVarType(varName: string, typeNum: number) {
@@ -196,7 +201,7 @@ export class VariablesStore {
                         );
                     }
                     const pushFilter = rule.selectorText ?
-                        (type: FilterType) => this.setVarFilterType(varName, type) :
+                        (type: FilterType) => this.setVarFilterType(varName, type, rule) :
                         null;
                     const bgModifier = getBgImageModifier(
                         modifiedValue,
@@ -269,7 +274,7 @@ export class VariablesStore {
 
     getModifierForVarDependant(property: string, sourceValue: string, rule?: CSSStyleRule): CSSValueModifier | null {
         if (rule && rule.selectorText && isFilterCompatibleProp(property)) {
-            this.watchFilterVars(sourceValue, rule.selectorText);
+            this.addFilterVarDependant(sourceValue, rule);
         }
         const isConstructedColor = sourceValue.match(/^\s*(rgb|hsl)a?\(/);
         const isSimpleConstructedColor = sourceValue.match(/^rgba?\(var\(--[\-_A-Za-z0-9]+\)(\s*,?\/?\s*0?\.\d+)?\)$/);
@@ -387,49 +392,81 @@ export class VariablesStore {
         }
     }
 
-    private setVarFilterType(varName: string, type: FilterType) {
-        if (this.varFilterTypes.get(varName) === type) {
+    private setVarFilterType(varName: string, type: FilterType, rule: CSSStyleRule) {
+        const source = getRuleSource(rule);
+        if (!source) {
             return;
         }
-        this.varFilterTypes.set(varName, type);
-        if (this.notifyingVarFilterTypes.has(varName)) {
-            return;
+        let sourceTypes = this.varFilterTypes.get(source);
+        if (!sourceTypes) {
+            sourceTypes = new Map();
+            this.varFilterTypes.set(source, sourceTypes);
         }
-        const subs = this.typeChangeSubscriptions.get(varName);
-        if (subs && subs.size > 0) {
-            this.notifyingVarFilterTypes.add(varName);
-            subs.forEach((callback) => callback());
-            this.notifyingVarFilterTypes.delete(varName);
+        let types = sourceTypes.get(varName);
+        if (!types) {
+            types = new Set();
+            sourceTypes.set(varName, types);
+        }
+        if (!types.has(type)) {
+            types.add(type);
+            this.hasVarFilterTypes = true;
+            this.onVarFilterChange?.();
         }
     }
 
-    private pushFilterSelectorsForValue(sourceValue: string, selector: string) {
-        const directRefs = new Set<string>();
-        iterateVarDependencies(sourceValue, (v) => directRefs.add(v));
-        const allRefs = new Set<string>();
-        directRefs.forEach((v) => {
-            allRefs.add(v);
-            this.iterateVarRefs(v, (ref) => allRefs.add(ref));
-        });
-        allRefs.forEach((v) => {
-            const type = this.varFilterTypes.get(v);
-            if (type) {
-                pushFilterSelector(selector, type);
+    private addFilterVarDependant(sourceValue: string, rule: CSSStyleRule) {
+        const source = getRuleSource(rule);
+        if (!source) {
+            return;
+        }
+        let dependants = this.filterVarDependants.get(source);
+        if (!dependants) {
+            dependants = new Map();
+            this.filterVarDependants.set(source, dependants);
+        }
+        const key = `${rule.selectorText} {${sourceValue}}`;
+        if (!dependants.has(key)) {
+            dependants.set(key, {selector: rule.selectorText, sourceValue});
+            if (this.hasVarFilterTypes) {
+                this.onVarFilterChange?.();
             }
-        });
+        }
     }
 
-    private watchFilterVars(sourceValue: string, selector: string) {
-        const directRefs = new Set<string>();
-        iterateVarDependencies(sourceValue, (v) => directRefs.add(v));
-        const allRefs = new Set<string>();
-        directRefs.forEach((v) => {
-            allRefs.add(v);
-            this.iterateVarRefs(v, (ref) => allRefs.add(ref));
+    setOnVarFilterChange(callback: () => void): void {
+        this.onVarFilterChange = callback;
+    }
+
+    getVarFilterSelectors(getScopes: () => StyleSource[][]): Array<{selector: string; type: FilterType}> {
+        const results: Array<{selector: string; type: FilterType}> = [];
+        if (!this.hasVarFilterTypes) {
+            return results;
+        }
+
+        const scopes = getScopes();
+        const findTypes = (varName: string) => {
+            for (const sources of scopes) {
+                const types = sources.flatMap((source) => [...this.varFilterTypes.get(source)?.get(varName) ?? []]);
+                if (types.length > 0) {
+                    return types;
+                }
+            }
+            return [];
+        };
+
+        scopes[0].forEach((source) => {
+            this.filterVarDependants.get(source)?.forEach(({selector, sourceValue}) => {
+                const refs = new Set<string>();
+                iterateVarDependencies(sourceValue, (v) => {
+                    refs.add(v);
+                    this.iterateVarRefs(v, (ref) => refs.add(ref));
+                });
+                refs.forEach((v) => {
+                    findTypes(v).forEach((type) => results.push({selector, type}));
+                });
+            });
         });
-        this.pushFilterSelectorsForValue(sourceValue, selector);
-        const callback = () => this.pushFilterSelectorsForValue(sourceValue, selector);
-        allRefs.forEach((v) => this.subscribeForVarTypeChange(v, callback));
+        return results;
     }
 
     private collectVariablesAndVarDep() {

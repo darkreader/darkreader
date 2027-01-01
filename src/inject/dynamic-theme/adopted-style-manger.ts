@@ -23,7 +23,7 @@ export function canHaveAdoptedStyleSheets(node: Document | ShadowRoot): boolean 
     return Array.isArray(node.adoptedStyleSheets);
 }
 
-const getAdoptedSheets: (node: Document | ShadowRoot) => CSSStyleSheet[] = isFirefox ?
+export const getAdoptedSheets: (node: Document | ShadowRoot) => CSSStyleSheet[] = isFirefox ?
     (node) => (node.adoptedStyleSheets as any).wrappedJSObject ?? node.adoptedStyleSheets :
     (node) => node.adoptedStyleSheets;
 

@@ -12,6 +12,7 @@ import {logInfo, logWarn} from '../utils/log';
 import {replaceCSSRelativeURLsWithAbsolute, getCSSURLValue, getCSSImports, getCSSURLs, getCSSBaseBath, ignoredMedia, isImportRule} from './css-rules';
 import {getStyleInjectionMode, injectStyleAway} from './injection';
 import {bgFetch, checkCSSLoading, readBgCache} from './network';
+import {defineCopiedSheetOwner} from './style-scope';
 import {createStyleSheetModifier} from './stylesheet-modifier';
 import {createSheetWatcher} from './watch/sheet-changes';
 
@@ -382,6 +383,7 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
                     const corsCopy = new CSSStyleSheet();
                     corsCopy.replaceSync(fullCSSText);
                     corsCopies.set(element, corsCopy);
+                    defineCopiedSheetOwner(corsCopy, element);
                 }
             } catch (err) {
                 logWarn(err);

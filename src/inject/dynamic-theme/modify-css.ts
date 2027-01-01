@@ -16,7 +16,8 @@ import {getImageDetails, getFilteredImageURL, getSolidColorImageURL, cleanImageP
 import {canPropertyLoadImage, validateImages, hasSubstitution} from './image-validation';
 import {modifyBackgroundColor, modifyBorderColor, modifyForegroundColor, modifyGradientColor, modifyShadowColor, clearColorModificationCache} from './modify-colors';
 import {checkImageAllowed, isImageBlocked} from './network';
-import {getSheetScope} from './style-scope';
+import {getRuleSource, getSheetScope} from './style-scope';
+import type {StyleSource} from './style-scope';
 import type {CSSVariableModifier, VariablesStore} from './variables';
 
 
@@ -108,10 +109,8 @@ export function getModifiableCSSDeclaration(
             modifier = getColorModifier(property, value, rule);
         }
     } else if (property === 'background-image' || property === 'list-style-image') {
-        const selectorText = rule.selectorText;
-        const media = getRuleMediaText(rule);
-        const pushFilter = selectorText
-            ? (type: FilterType) => pushFilterSelector(selectorText, type, media)
+        const pushFilter = rule.selectorText
+            ? (type: FilterType) => pushFilterSelector(rule, type)
             : null;
         modifier = getBgImageModifier(value, rule, ignoreImageSelectors, isCancelled, pushFilter);
     } else if (property.includes('shadow')) {
@@ -282,15 +281,18 @@ export function createFallbackFactory(fn: (colors: typeof colorModifiers) => Fal
 
 export type FilterType = 'invert' | 'dim' | 'none';
 
-let addFilterSelector: ((selector: string, type: FilterType, media: string) => void) | null = null;
+type FilterSelectorHandler = (source: StyleSource, selector: string, type: FilterType, media: string) => void;
 
-export function setFilterSelectorHandler(fn: (selector: string, type: FilterType, media: string) => void): void {
+let addFilterSelector: FilterSelectorHandler | null = null;
+
+export function setFilterSelectorHandler(fn: FilterSelectorHandler): void {
     addFilterSelector = fn;
 }
 
-export function pushFilterSelector(selector: string, type: FilterType, media = ''): void {
-    if (selector && addFilterSelector) {
-        addFilterSelector(selector, type, media);
+function pushFilterSelector(rule: CSSStyleRule, type: FilterType): void {
+    const source = getRuleSource(rule);
+    if (source && addFilterSelector) {
+        addFilterSelector(source, rule.selectorText, type, getRuleMediaText(rule));
     }
 }
 

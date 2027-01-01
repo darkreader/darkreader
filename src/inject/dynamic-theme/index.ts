@@ -315,7 +315,7 @@ function createStaticStyleOverrides() {
 
     staticStyleInjector.begin();
 
-    staticStyleInjector.inject('fallback', getModifiedFallbackStyle(theme!, {strict: true}), 'beginning');
+    staticStyleInjector.inject('fallback', shouldSkipFallbackStyle() ? '' : getModifiedFallbackStyle(theme!, {strict: true}), 'beginning');
     staticStyleInjector.inject('user-agent', getModifiedUserAgentStyle(theme!, isIFrame!, theme!.styleSystemControls), 'beginning');
     staticStyleInjector.inject('text', theme!.useFont || theme!.textStroke > 0 ? createTextStyle(theme!) : '', 'beginning');
     staticStyleInjector.inject('invert', getInversionStyleValue(), 'beginning');
@@ -422,6 +422,13 @@ function replaceCSSTemplates($cssText: string) {
     });
 }
 
+// Google Meet chat is embedded in a chat.google.com iframe, where the
+// fallback stylesheet breaks the chat toolbar (#15953). Skip injecting
+// the fallback style there; the dynamic theme overrides still apply.
+function shouldSkipFallbackStyle(): boolean {
+    return location.hostname === 'chat.google.com' && window.self !== window.top;
+}
+
 function cleanFallbackStyle() {
     const fallback = (
         staticStyleMap.get(document.head)?.get('darkreader--fallback') ||
@@ -496,7 +503,7 @@ function createManager(element: StyleElement) {
             logInfo(`Current amount of styles loading: ${loadingStyles.size}`);
 
             const fallbackStyle = createOrUpdateStyle('darkreader--fallback');
-            if (!fallbackStyle.textContent) {
+            if (!fallbackStyle.textContent && !shouldSkipFallbackStyle()) {
                 fallbackStyle.textContent = getModifiedFallbackStyle(theme!, {strict: false});
             }
         }
@@ -919,7 +926,7 @@ export function createOrUpdateDynamicThemeInternal(themeConfig: Theme, dynamicTh
     if (document.head) {
         ready();
     } else {
-        if (!isFirefox) {
+        if (!isFirefox && !shouldSkipFallbackStyle()) {
             const fallbackStyle = createOrUpdateStyle('darkreader--fallback');
             document.documentElement.appendChild(fallbackStyle);
             fallbackStyle.textContent = getModifiedFallbackStyle(theme, {strict: true});

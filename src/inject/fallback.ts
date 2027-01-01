@@ -2,13 +2,18 @@ import {wasDisabledForHost} from './cache';
 
 declare const __FIREFOX_MV2__: boolean;
 
+// Google Meet chat is embedded in a chat.google.com iframe, where the
+// fallback stylesheet breaks the chat toolbar (#15953).
+const isGoogleMeetChatIframe = location.hostname === 'chat.google.com' && window !== top;
+
 if (
     document.documentElement instanceof HTMLHtmlElement &&
     matchMedia('(prefers-color-scheme: dark)').matches &&
     !wasDisabledForHost() &&
     !document.querySelector('.darkreader--fallback') &&
     !document.querySelector('.darkreader') &&
-    !(__FIREFOX_MV2__ && window !== top)
+    !(__FIREFOX_MV2__ && window !== top) &&
+    !isGoogleMeetChatIframe
 ) {
     const css = [
         'html, body, body :not(iframe) {',

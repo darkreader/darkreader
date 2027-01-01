@@ -373,18 +373,19 @@ export function injectProxy(enableStyleSheetsProxy: boolean, enableCustomElement
 
 export function handleLayoutRequests(): void {
     const {apply} = Reflect;
-    const {preventDefault, stopImmediatePropagation, composedPath} = Event.prototype;
+    const {preventDefault, stopImmediatePropagation} = Event.prototype;
     const {getBoundingClientRect} = Element.prototype;
     const getClientHeight = Object.getOwnPropertyDescriptor(Element.prototype, 'clientHeight')!.get!;
     const getDocumentElement = Object.getOwnPropertyDescriptor(Document.prototype, 'documentElement')!.get!;
+    const getBody = Object.getOwnPropertyDescriptor(Document.prototype, 'body')!.get!;
     const doc = document;
 
     window.addEventListener('__darkreader__calculateLayout', (e) => {
         apply(stopImmediatePropagation, e, []);
         const root = apply(getDocumentElement, doc, []);
-        const target = apply(composedPath, e, [])[0];
+        const body = apply(getBody, doc, []);
         root && apply(getClientHeight, root, []);
-        target !== doc && apply(getBoundingClientRect, target, []);
+        body && apply(getBoundingClientRect, body, []);
         apply(preventDefault, e, []);
     }, true);
 }
@@ -397,11 +398,20 @@ export function handleLoadChecks(): void {
     const {appendChild} = Node.prototype;
     const getRelatedTarget = Object.getOwnPropertyDescriptor(MouseEvent.prototype, 'relatedTarget')!.get!;
     const getHead = Object.getOwnPropertyDescriptor(Document.prototype, 'head')!.get!;
+    const getOwnerDocument = Object.getOwnPropertyDescriptor(Node.prototype, 'ownerDocument')!.get!;
+    const setTextContent = Object.getOwnPropertyDescriptor(Node.prototype, 'textContent')!.set!;
     const getDocumentElement = Object.getOwnPropertyDescriptor(Document.prototype, 'documentElement')!.get!;
     const doc = document;
 
     const startLoading = (e: Event) => {
         const element = apply(getRelatedTarget, e, []);
+        if (element.localName === 'style') {
+            const styleDocument = apply(getOwnerDocument, element, []);
+            const parent = apply(getHead, styleDocument, []) || apply(getDocumentElement, styleDocument, []);
+            apply(setTextContent, element, [apply(getAttribute, element, ['data-css'])]);
+            apply(appendChild, parent, [element]);
+            return;
+        }
         const url = apply(getAttribute, element, ['data-url']);
         if (element.localName === 'link') {
             apply(setAttribute, element, ['href', url]);

@@ -20,6 +20,7 @@ import {prepareExtendedOverrideSheet, removeExtendedOverrideSheet} from '@plus/d
 
 declare const __FIREFOX_MV2__: boolean;
 declare const __PLUS__: boolean;
+declare const __THUNDERBIRD__: boolean;
 
 declare global {
     interface Document {
@@ -745,7 +746,7 @@ async function loadTextUnchecked(url: string, isLoaded: boolean) {
         }
         text = cached ?? await bgFetch(request);
     }
-    if (!__FIREFOX_MV2__ && parsedURL.origin === origin) {
+    if (!__FIREFOX_MV2__ && !__THUNDERBIRD__ && parsedURL.origin === origin) {
         writeCSSFetchCache(url, text);
     }
     return text;

@@ -1,5 +1,6 @@
 import {createCSSMatcher} from '../../utils/css-text/css-text';
 
+import {isMediaRule, isStyleRule} from './css-rules';
 import type {StyleSource} from './style-scope';
 
 const emptyPseudoClasses = [':before', ':after', ':empty'];
@@ -125,6 +126,25 @@ export function isSelectorWithin(sub: string, parent: string): boolean {
         i++;
     }
     return sub[i] !== '+' && sub[i] !== '~';
+}
+
+const filterRuleProperties = ['filter', 'color'];
+
+function isFilterRule(rule: CSSRule): boolean {
+    if (isMediaRule(rule)) {
+        return Array.from(rule.cssRules).every(isFilterRule);
+    }
+    if (!isStyleRule(rule) || rule.cssRules?.length > 0) {
+        return false;
+    }
+    return !rule.style.cssText.includes('url(') &&
+        Array.from(rule.style).every((property) => filterRuleProperties.includes(property));
+}
+
+export function removeUnexpectedFilterRules(cssText: string): string {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(cssText);
+    return Array.from(sheet.cssRules).filter(isFilterRule).map((rule) => rule.cssText).join('\n');
 }
 
 export function cleanFilterSelectors() {

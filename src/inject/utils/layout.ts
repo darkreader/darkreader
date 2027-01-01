@@ -20,7 +20,7 @@ export function injectPageHandlers(): void {
     script.remove();
 }
 
-export function calculateLayout(target: Document | Element = document): boolean {
+export function calculateLayout(): boolean {
     if (!__CHROMIUM_MV2__ && !__CHROMIUM_MV3__) {
         return true;
     }
@@ -30,21 +30,52 @@ export function calculateLayout(target: Document | Element = document): boolean 
     if (__CHROMIUM_MV2__) {
         injectPageHandlers();
     }
-    const event = new CustomEvent('__darkreader__calculateLayout', {cancelable: true, composed: true});
-    target.dispatchEvent(event);
+    const event = new CustomEvent('__darkreader__calculateLayout', {cancelable: true});
+    document.dispatchEvent(event);
     return event.defaultPrevented;
 }
 
-export function getRenderedSizes(elements: Element[]): Promise<DOMRectReadOnly[]> {
-    return new Promise((resolve) => {
-        const sizes = new Map<Element, DOMRectReadOnly>();
-        const observer = new IntersectionObserver((entries) => {
-            entries.forEach(({target, boundingClientRect}) => sizes.set(target, boundingClientRect));
+type SizeListener = (size: DOMRectReadOnly) => void;
+
+let sizeListeners = new WeakMap<Element, Set<SizeListener>>();
+let sizeObserver: IntersectionObserver | null = null;
+
+function observeRenderedSize(element: Element, listener: SizeListener): void {
+    if (!sizeObserver) {
+        sizeObserver = new IntersectionObserver((entries, observer) => {
+            entries.forEach(({target, boundingClientRect}) => {
+                const listeners = sizeListeners.get(target);
+                const isRendered = boundingClientRect.width > 0 || boundingClientRect.height > 0;
+                if (isRendered) {
+                    observer.unobserve(target);
+                    sizeListeners.delete(target);
+                }
+                listeners?.forEach((callback) => callback(boundingClientRect));
+            });
+        });
+    }
+    if (!sizeListeners.has(element)) {
+        sizeListeners.set(element, new Set());
+    }
+    sizeListeners.get(element)!.add(listener);
+    sizeObserver.unobserve(element);
+    sizeObserver.observe(element);
+}
+
+export function onSizesRendered(elements: Element[], callback: (sizes: DOMRectReadOnly[]) => void): void {
+    const sizes = new Map<Element, DOMRectReadOnly>();
+    elements.forEach((element) => {
+        observeRenderedSize(element, (size) => {
+            sizes.set(element, size);
             if (elements.every((el) => sizes.has(el))) {
-                observer.disconnect();
-                resolve(elements.map((el) => sizes.get(el)!));
+                callback(elements.map((el) => sizes.get(el)!));
             }
         });
-        elements.forEach((el) => observer.observe(el));
     });
+}
+
+export function stopWatchingForSizes(): void {
+    sizeObserver?.disconnect();
+    sizeObserver = null;
+    sizeListeners = new WeakMap();
 }

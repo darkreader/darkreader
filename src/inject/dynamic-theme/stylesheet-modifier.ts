@@ -10,6 +10,7 @@ import {variablesStore} from './variables';
 import type {CSSVariableModifier} from './variables';
 
 declare const __FIREFOX_MV2__: boolean;
+declare const __THUNDERBIRD__: boolean;
 
 function getThemeKey(theme: Theme) {
     let resultKey = '';
@@ -271,7 +272,7 @@ export function createStyleSheetModifier(): StyleSheetModifier {
         varTypeChangeCleaners.clear();
 
         const sheet = prepareSheet();
-        const shouldGuardImages = __FIREFOX_MV2__ && isSheetPrivileged?.();
+        const shouldGuardImages = (__FIREFOX_MV2__ || __THUNDERBIRD__) && isSheetPrivileged?.();
 
         modRules.filter((r) => r).forEach(({selector, declarations, parentRule, sourceRule}) => {
             const group = getGroup(parentRule);

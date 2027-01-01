@@ -2,6 +2,7 @@ import {isFirefox} from './platform';
 import {getDuration} from './time';
 
 declare const __FIREFOX_MV2__: boolean;
+declare const __THUNDERBIRD__: boolean;
 declare const __TEST__: boolean;
 
 declare const content: {fetch: typeof fetch};
@@ -14,7 +15,33 @@ declare global {
 
 export const REDIRECT_ERROR = 'Redirect was not followed';
 
-async function getOKResponse(url: string, mimeType: string | undefined, origin: string | undefined, forceCache: boolean | undefined, originLoadable: boolean | undefined, rejectRedirect?: boolean): Promise<Response> {
+function isSameSite(hostA: string, hostB: string): boolean {
+    const labelsA = hostA.split('.').reverse();
+    const labelsB = hostB.split('.').reverse();
+    const [topLevel, secondLevel = ''] = labelsA;
+    const hasLongSuffix = topLevel.length === 2 && secondLevel.length <= 3;
+    const count = hasLongSuffix ? 3 : 2;
+    return labelsA.slice(0, count).join('.') === labelsB.slice(0, count).join('.');
+}
+
+export function isBlockedByResourcePolicy(policy: string | null, url: string, pageOrigin: string | undefined): boolean {
+    const value = policy?.trim();
+    if (!pageOrigin || (value !== 'same-origin' && value !== 'same-site')) {
+        return false;
+    }
+    try {
+        const resourceURL = new URL(url);
+        const pageURL = new URL(pageOrigin);
+        if (value === 'same-origin') {
+            return resourceURL.origin !== pageURL.origin;
+        }
+        return !isSameSite(resourceURL.hostname, pageURL.hostname);
+    } catch (err) {
+        return true;
+    }
+}
+
+async function getOKResponse(url: string, mimeType: string | undefined, origin: string | undefined, forceCache: boolean | undefined, originLoadable: boolean | undefined, rejectRedirect?: boolean, pageOrigin = origin): Promise<Response> {
     const sameOrigin = origin && url.startsWith(`${origin}/`);
     const cache: RequestCache = forceCache === false || !sameOrigin ? 'no-store' : 'force-cache';
     const credentials = sameOrigin ? undefined : 'omit';
@@ -36,7 +63,7 @@ async function getOKResponse(url: string, mimeType: string | undefined, origin: 
         if (rejectRedirect) {
             throw new Error(REDIRECT_ERROR);
         }
-        response = __FIREFOX_MV2__ ? await contentFetchRedirect(url, cache) : await fetch(
+        response = (__FIREFOX_MV2__ || __THUNDERBIRD__) ? await contentFetchRedirect(url, cache) : await fetch(
             url,
             {
                 cache,
@@ -50,6 +77,11 @@ async function getOKResponse(url: string, mimeType: string | undefined, origin: 
     // Firefox bug, content type is "application/x-unknown-content-type"
     if (isFirefox && mimeType === 'text/css' && url.startsWith('moz-extension://') && url.endsWith('.css')) {
         return response;
+    }
+
+    const resourcePolicy = response.headers.get('Cross-Origin-Resource-Policy');
+    if (!sameOrigin && isBlockedByResourcePolicy(resourcePolicy, response.url || url, pageOrigin)) {
+        throw new Error(`Cross-origin loading is not allowed for ${url}`);
     }
 
     const contentType = response.headers.get('Content-Type');
@@ -68,8 +100,8 @@ async function getOKResponse(url: string, mimeType: string | undefined, origin: 
     return response;
 }
 
-export async function loadAsDataURL(url: string, mimeType?: string, origin?: string, forceCache?: boolean, originLoadable?: boolean): Promise<string> {
-    const response = await getOKResponse(url, mimeType, origin, forceCache, originLoadable);
+export async function loadAsDataURL(url: string, mimeType?: string, origin?: string, forceCache?: boolean, originLoadable?: boolean, pageOrigin?: string): Promise<string> {
+    const response = await getOKResponse(url, mimeType, origin, forceCache, originLoadable, false, pageOrigin);
     return await readResponseAsDataURL(response);
 }
 
@@ -89,8 +121,8 @@ export async function readResponseAsDataURL(response: Response): Promise<string>
     return dataURL;
 }
 
-export async function loadAsText(url: string, mimeType?: string, origin?: string, forceCache?: boolean, originLoadable?: boolean, rejectRedirect?: boolean): Promise<string> {
-    const response = await getOKResponse(url, mimeType, origin, forceCache, originLoadable, rejectRedirect);
+export async function loadAsText(url: string, mimeType?: string, origin?: string, forceCache?: boolean, originLoadable?: boolean, rejectRedirect?: boolean, pageOrigin?: string): Promise<string> {
+    const response = await getOKResponse(url, mimeType, origin, forceCache, originLoadable, rejectRedirect, pageOrigin);
     return await response.text();
 }
 

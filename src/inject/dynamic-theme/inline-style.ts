@@ -6,7 +6,7 @@ import {throttle} from '../../utils/throttle';
 import {getDuration} from '../../utils/time';
 import {getAbsoluteURL} from '../../utils/url';
 import {iterateShadowHosts, createOptimizedTreeObserver, isReadyStateComplete, addReadyStateCompleteListener, addDOMReadyListener, isDOMReady} from '../utils/dom';
-import {calculateLayout, getRenderedSizes} from '../utils/layout';
+import {onSizesRendered, stopWatchingForSizes} from '../utils/layout';
 import {logWarn} from '../utils/log';
 
 import {escapeCSSURLValue, iterateCSSDeclarations} from './css-rules';
@@ -15,7 +15,10 @@ import {getModifiableCSSDeclaration} from './modify-css';
 import type {CSSVariableModifier, ModifiedVarDeclaration} from './variables';
 import {variablesStore} from './variables';
 
+declare const __CHROMIUM_MV2__: boolean;
+declare const __CHROMIUM_MV3__: boolean;
 declare const __FIREFOX_MV2__: boolean;
+declare const __THUNDERBIRD__: boolean;
 declare const __PLUS__: boolean;
 
 interface Overrides {
@@ -134,10 +137,12 @@ overridesList.forEach(({cssProp, customProp}) => normalizedPropList[customProp] 
 const INLINE_STYLE_ATTRS = ['style', 'fill', 'stop-color', 'stroke', 'bgcolor', 'color', 'background'];
 export const INLINE_STYLE_SELECTOR = INLINE_STYLE_ATTRS.map((attr) => `[${attr}]`).join(', ');
 
+const shouldSeparateImages = __FIREFOX_MV2__ || __THUNDERBIRD__;
+
 export function getInlineOverrideStyle(): string {
     const allOverrides = overridesList.concat(Object.values(shorthandOverrides));
-    return allOverrides.filter(({cssProp}) => !(__FIREFOX_MV2__ && cssProp === 'background-image')).map(({dataAttr, customProp, cssProp}) => {
-        if (__FIREFOX_MV2__ && cssProp === 'background') {
+    return allOverrides.filter(({cssProp}) => !(shouldSeparateImages && cssProp === 'background-image')).map(({dataAttr, customProp, cssProp}) => {
+        if (shouldSeparateImages && cssProp === 'background') {
             cssProp = 'background-color';
         }
         return [
@@ -289,6 +294,7 @@ function deepWatchForInlineStyles(
 
 export function stopWatchingForInlineStyles(): void {
     asyncCancelled = true;
+    stopWatchingForSizes();
     treeObservers.forEach((o) => o.disconnect());
     attrObservers.forEach((o) => o.disconnect());
     treeObservers.clear();
@@ -353,7 +359,7 @@ function shouldIgnoreInlineStyle(element: HTMLElement, selectors: string[]): boo
 }
 
 const SMALL_SVG_THRESHOLD = 32;
-const svgNodesRoots = new WeakMap<Node, SVGSVGElement | null>();
+const svgNodesRoots = new WeakMap<Node, SVGSVGElement>();
 const svgRootSizeTestResults = new WeakMap<SVGSVGElement, boolean>();
 
 function getSVGElementRoot(svgElement: SVGElement): SVGSVGElement | null {
@@ -361,8 +367,9 @@ function getSVGElementRoot(svgElement: SVGElement): SVGSVGElement | null {
         return null;
     }
 
-    if (svgNodesRoots.has(svgElement)) {
-        return svgNodesRoots.get(svgElement)!;
+    const knownRoot = svgNodesRoots.get(svgElement);
+    if (knownRoot?.contains(svgElement)) {
+        return knownRoot;
     }
 
     if (svgElement instanceof SVGSVGElement) {
@@ -371,7 +378,9 @@ function getSVGElementRoot(svgElement: SVGElement): SVGSVGElement | null {
 
     const parent = svgElement.parentNode as SVGElement;
     const root = getSVGElementRoot(parent!);
-    svgNodesRoots.set(svgElement, root);
+    if (root) {
+        svgNodesRoots.set(svgElement, root);
+    }
     return root;
 }
 
@@ -634,12 +643,13 @@ export function overrideInlineStyle(element: HTMLElement, theme: Theme, ignoreIn
                         if (!root) {
                             return;
                         }
-                        if (calculateLayout(element)) {
+                        if (!__CHROMIUM_MV2__ && !__CHROMIUM_MV3__) {
                             handleSVGSizes(root, (el) => el.getBoundingClientRect());
                             return;
                         }
-                        getRenderedSizes([root, element]).then(([rootSize, size]) => {
+                        onSizesRendered([root, element], ([rootSize, size]) => {
                             if (element.getAttribute('fill') === value) {
+                                svgRootSizeTestResults.delete(root);
                                 handleSVGSizes(root, (el) => el === root ? rootSize : size);
                             }
                         });

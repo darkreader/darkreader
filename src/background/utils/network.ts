@@ -220,16 +220,16 @@ export interface FetchRequestParameters {
 
 const imageDataURLRegex = /^data:(image\/|(application|binary)\/octet-stream)/i;
 
-async function loadImage(url: string, forceCache?: boolean, originLoadable?: boolean): Promise<string> {
-    const dataURL = await loadAsDataURL(url, undefined, undefined, forceCache, originLoadable);
+async function loadImage(url: string, pageOrigin?: string, forceCache?: boolean, originLoadable?: boolean): Promise<string> {
+    const dataURL = await loadAsDataURL(url, undefined, undefined, forceCache, originLoadable, pageOrigin);
     if (!imageDataURLRegex.test(dataURL)) {
         throw new Error(`Mime type mismatch when loading ${url}`);
     }
     return dataURL;
 }
 
-async function loadCSS(url: string, forceCache?: boolean, originLoadable?: boolean): Promise<string> {
-    return await loadAsText(url, 'text/css', undefined, forceCache, originLoadable, true);
+async function loadCSS(url: string, pageOrigin?: string, forceCache?: boolean, originLoadable?: boolean): Promise<string> {
+    return await loadAsText(url, 'text/css', undefined, forceCache, originLoadable, true, pageOrigin);
 }
 
 export function createFileLoader(): FileLoader {
@@ -281,7 +281,7 @@ export function createFileLoader(): FileLoader {
         }
 
         try {
-            const data = await load(url, forceCache, originLoadable);
+            const data = await load(url, origin ?? 'null', forceCache, originLoadable);
             if (cached) {
                 cache.set(key, data);
             }

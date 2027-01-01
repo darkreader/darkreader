@@ -10,6 +10,7 @@ import {generateUID} from '../../utils/uid';
 import {parsedURLCache} from '../../utils/url';
 import {setDocumentVisibilityListener, documentIsVisible, removeDocumentVisibilityListener} from '../../utils/visibility';
 import {removeNode, watchForNodePosition, iterateShadowHosts, isDOMReady, removeDOMReadyListener, cleanReadyStateCompleteListeners, addDOMReadyListener, setIsDOMReady} from '../utils/dom';
+import {calculateLayout} from '../utils/layout';
 import {logInfo, logWarn} from '../utils/log';
 
 import type {AdoptedStyleSheetManager} from './adopted-style-manger';
@@ -20,9 +21,10 @@ import {overrideInlineStyle, getInlineImageRules, getInlineOverrideStyle, watchF
 import {changeMetaThemeColorWhenAvailable, restoreMetaThemeColor} from './meta-theme-color';
 import {modifyBackgroundColor, modifyBorderColor, modifyForegroundColor} from './modify-colors';
 import {getModifiedUserAgentStyle, getModifiedFallbackStyle, cleanModificationCache, getSelectionColor, setFilterSelectorHandler} from './modify-css';
+import {addPageFontStyle} from './network';
 import {getPageImageRules, removePageImages} from './override-images';
 import {clearColorPalette, getColorPalette, registerVariablesSheet, releaseVariablesSheet} from './palette';
-import {cleanFilterSelectors, addFilterSelector, getFilterSelectors} from './selectors';
+import {cleanFilterSelectors, addFilterSelector, getFilterSelectors, removeUnexpectedFilterRules} from './selectors';
 import type {FilterSelectorsCollection} from './selectors';
 import type {StyleElement, StyleManager} from './style-manager';
 import {manageStyle, getManageableStyles, cleanLoadingLinks, setIgnoredCSSURLs} from './style-manager';
@@ -192,6 +194,8 @@ function getStyleScopes(root: Document | ShadowRoot): StyleSource[][] {
     return scopes;
 }
 
+const isPageContentWrapped = __FIREFOX_MV2__ || __THUNDERBIRD__;
+
 function getInversionStyleValue(root: Document | ShadowRoot): string {
     if (!theme) {
         return '';
@@ -301,7 +305,8 @@ function getInversionStyleValue(root: Document | ShadowRoot): string {
         }
     });
 
-    return rules.join('\n');
+    const cssText = rules.join('\n');
+    return isPageContentWrapped ? removeUnexpectedFilterRules(cssText) : cssText;
 }
 
 function createImageStyle(id: string, prevStyle: Element | null, rules: string[]) {
@@ -367,7 +372,7 @@ function createStaticStyleOverrides() {
     staticStyleInjector.inject('text', theme!.useFont || theme!.textStroke > 0 ? createTextStyle(theme!) : '', 'beginning');
     staticStyleInjector.inject('invert', getInversionStyleValue(document), 'beginning');
     staticStyleInjector.inject('inline', getInlineOverrideStyle(), 'beginning');
-    if (__FIREFOX_MV2__) {
+    if (shouldGuardOverrideImages) {
         createImageStyle('inline-image', document.querySelector('.darkreader--inline'), getInlineImageRules());
     }
 
@@ -816,6 +821,9 @@ function createPDFOverlay(parent: ParentNode) {
     if (isEdge) {
         const updateOffset = () => {
             const FULLSCREEN_GAP = 10;
+            if (!calculateLayout()) {
+                return;
+            }
             const isFullscreen = screen.height - window.innerHeight < FULLSCREEN_GAP;
             overlay.style.top = isFullscreen ? '0px' : '41px';
         };
@@ -1020,26 +1028,27 @@ function setupDocumentPiPFontFix(): void {
     }
     pipListenerRegistered = true;
 
-    function collectFontSheetCSS(): string {
-        const fontSheetRules: string[] = [];
+    function collectFontRules(): string[] {
+        const fontRules: string[] = [];
         for (const sheet of document.styleSheets) {
             try {
-                const rules = Array.from(sheet.cssRules);
-                if (rules.some((rule) => rule instanceof CSSFontFaceRule)) {
-                    rules.forEach((rule) => fontSheetRules.push(rule.cssText));
+                for (const rule of sheet.cssRules) {
+                    if (rule instanceof CSSFontFaceRule) {
+                        fontRules.push(rule.cssText);
+                    }
                 }
             } catch (e) {
                 // Cross-origin sheets may throw
             }
         }
-        return fontSheetRules.join('\n');
+        return fontRules;
     }
 
     function getPipDoc(): Document | null {
         return (docPiP.window?.document as Document) ?? null;
     }
 
-    function injectFontCSS(fontCSS: string): void {
+    function injectFontRules(fontRules: string[]): void {
         const pipDoc = getPipDoc();
         if (!pipDoc || pipDoc.querySelector('.darkreader--font-fix')) {
             return;
@@ -1047,8 +1056,7 @@ function setupDocumentPiPFontFix(): void {
         const style = pipDoc.createElement('style');
         style.classList.add('darkreader');
         style.classList.add('darkreader--font-fix');
-        style.textContent = fontCSS;
-        (pipDoc.head || pipDoc.documentElement).appendChild(style);
+        addPageFontStyle(style, fontRules);
     }
 
     function removeFontCSS(): void {
@@ -1060,11 +1068,11 @@ function setupDocumentPiPFontFix(): void {
         if (!pipDoc || pipDoc.querySelector('meta[name="darkreader-lock"]')) {
             return;
         }
-        const fontCSS = collectFontSheetCSS();
-        if (!fontCSS) {
+        const fontRules = collectFontRules();
+        if (fontRules.length === 0) {
             return;
         }
-        injectFontCSS(fontCSS);
+        injectFontRules(fontRules);
         const observer = new MutationObserver(() => {
             if (pipDoc.querySelector('meta[name="darkreader-lock"]')) {
                 observer.disconnect();
@@ -1072,7 +1080,7 @@ function setupDocumentPiPFontFix(): void {
                 removeFontCSS();
                 return;
             }
-            injectFontCSS(fontCSS);
+            injectFontRules(fontRules);
         });
         observer.observe(pipDoc, {childList: true, subtree: true});
         cleaners.push(() => observer.disconnect());

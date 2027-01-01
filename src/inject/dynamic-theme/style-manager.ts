@@ -258,12 +258,23 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
         return cssRules;
     }
 
+    let isSyncStyleAway = false;
+
     function insertStyle() {
         if (inMode === 'next') {
+            // Some server-rendered components (e.g. Baidu's San hydration, #16461)
+            // break when a companion style is inserted between their SSR nodes;
+            // keep those sync styles in the away container instead.
+            if (element.closest('[data-sanssr-cmpt]')) {
+                isSyncStyleAway = true;
+                injectStyleAway(syncStyle!);
+                return;
+            }
             if (element.nextSibling !== syncStyle) {
                 element.parentNode!.insertBefore(syncStyle!, element.nextSibling);
             }
         } else if (inMode === 'away') {
+            isSyncStyleAway = true;
             injectStyleAway(syncStyle!);
         }
     }
@@ -470,7 +481,7 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
 
             if (syncStylePositionWatcher) {
                 syncStylePositionWatcher.run();
-            } else if (inMode === 'next') {
+            } else if (inMode === 'next' && !isSyncStyleAway) {
                 syncStylePositionWatcher = watchForNodePosition(syncStyle!, 'prev-sibling', () => {
                     forceRenderStyle = true;
                     buildOverrides();

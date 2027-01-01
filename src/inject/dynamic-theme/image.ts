@@ -4,7 +4,6 @@ import AsyncQueue from '../../utils/async-queue';
 import {getSRGBLightness} from '../../utils/color';
 import type {RGBA} from '../../utils/color';
 import {loadAsBlob, loadAsDataURL} from '../../utils/network';
-import {getHashCode} from '../../utils/text';
 import {addReadyStateCompleteListener, isReadyStateComplete} from '../utils/dom';
 import {logWarn} from '../utils/log';
 
@@ -371,7 +370,7 @@ function escapeXML(str: string): string {
     return str.replace(/[<>&'"]/g, (c: string) => xmlEscapeChars[c] ?? c);
 }
 
-const dataURLBlobURLs = new Map<number, string>();
+const dataURLBlobURLs = new Map<string, string>();
 
 function tryConvertDataURLToBlobSync(dataURL: string): Blob | null {
     const colonIndex = dataURL.indexOf(':');
@@ -402,8 +401,7 @@ export async function tryConvertDataURLToBlobURL(dataURL: string): Promise<strin
     if (!isBlobURLSupported) {
         return null;
     }
-    const hash = getHashCode(dataURL);
-    let blobURL = dataURLBlobURLs.get(hash);
+    let blobURL = dataURLBlobURLs.get(dataURL);
     if (blobURL) {
         return blobURL;
     }
@@ -415,7 +413,7 @@ export async function tryConvertDataURLToBlobURL(dataURL: string): Promise<strin
     }
 
     blobURL = URL.createObjectURL(blob);
-    dataURLBlobURLs.set(hash, blobURL);
+    dataURLBlobURLs.set(dataURL, blobURL);
     return blobURL;
 }
 

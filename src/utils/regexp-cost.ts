@@ -9,6 +9,12 @@ const escapeOrClassRegex = /\\[^1-9k]|\[(?:\\[\s\S]|[^\]\\])*\]/g;
 const unsupportedRegex = /\\|\(\?(?!:)/;
 
 export function getRegExpCost(source: string, textLength: number): number {
+    try {
+        new RegExp(source);
+    } catch (err) {
+        return Infinity;
+    }
+
     if (unsupportedRegex.test(source.replace(escapeOrClassRegex, '_'))) {
         return Infinity;
     }
@@ -46,6 +52,9 @@ export function getRegExpCost(source: string, textLength: number): number {
         const [, sign, from, comma, to] = quantifier;
         const min = sign ? (sign === '+' ? 1 : 0) : Number(from);
         const max = sign ? (sign === '?' ? 1 : Infinity) : (comma ? (to ? Number(to) : Infinity) : min);
+        if (max < min) {
+            return {paths: Infinity, pieces: atoms};
+        }
         const isLast = isTopLevel && paths === 1 && (index >= source.length || source[index] === '|');
         const counts = isLast ? 1 : Math.min(max, textLength) - Math.min(min, textLength) + 1;
         return {
@@ -56,10 +65,8 @@ export function getRegExpCost(source: string, textLength: number): number {
 
     const readAlternatives = (isTopLevel: boolean): PatternCost => {
         const total: PatternCost = {paths: 0, pieces: 0};
-        do {
-            if (source[index] === '|') {
-                index++;
-            }
+        let hasMore = true;
+        while (hasMore) {
             let paths = isTopLevel && source[index] !== '^' ? textLength : 1;
             let atoms = 1;
             while (index < source.length && source[index] !== '|' && (isTopLevel || source[index] !== ')')) {
@@ -69,7 +76,11 @@ export function getRegExpCost(source: string, textLength: number): number {
             }
             total.paths += paths;
             total.pieces += atoms;
-        } while (source[index] === '|');
+            hasMore = source[index] === '|';
+            if (hasMore) {
+                index++;
+            }
+        }
         return total;
     };
 

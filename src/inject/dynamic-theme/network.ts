@@ -139,7 +139,7 @@ function getCheckChannel(): HTMLElement | null {
     return checkChannel;
 }
 
-if (__CHROMIUM_MV3__) {
+if (__CHROMIUM_MV2__ || __CHROMIUM_MV3__) {
     getCheckChannel();
 }
 

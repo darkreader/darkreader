@@ -769,7 +769,7 @@ export class Extension {
                             css: theme.stylesheet && theme.stylesheet.trim() ?
                                 theme.stylesheet :
                                 createStaticStylesheet(theme, url, isTopFrame, ConfigManager.STATIC_THEMES_RAW!, ConfigManager.STATIC_THEMES_INDEX!),
-                            detectDarkTheme: settings.detectDarkTheme,
+                            detectDarkTheme,
                             detectorHints,
                             theme,
                         },

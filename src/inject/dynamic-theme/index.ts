@@ -20,6 +20,7 @@ import {overrideInlineStyle, getInlineImageRules, getInlineOverrideStyle, watchF
 import {changeMetaThemeColorWhenAvailable, restoreMetaThemeColor} from './meta-theme-color';
 import {modifyBackgroundColor, modifyBorderColor, modifyForegroundColor} from './modify-colors';
 import {getModifiedUserAgentStyle, getModifiedFallbackStyle, cleanModificationCache, getSelectionColor, setFilterSelectorHandler} from './modify-css';
+import {getPageImageRules, removePageImages} from './override-images';
 import {clearColorPalette, getColorPalette, registerVariablesSheet, releaseVariablesSheet} from './palette';
 import {cleanFilterSelectors, addFilterSelector, getFilterSelectors} from './selectors';
 import type {FilterSelectorsCollection} from './selectors';
@@ -37,6 +38,7 @@ import {createExtendedStaticStyleInjector, removeExtendedFallback, removeExtende
 declare const __TEST__: boolean;
 declare const __CHROMIUM_MV3__: boolean;
 declare const __FIREFOX_MV2__: boolean;
+declare const __THUNDERBIRD__: boolean;
 declare const __PLUS__: boolean;
 const INSTANCE_ID = generateUID();
 const styleManagers = new Map<StyleElement, StyleManager>();
@@ -302,27 +304,47 @@ function getInversionStyleValue(root: Document | ShadowRoot): string {
     return rules.join('\n');
 }
 
-function createInlineImageStyle() {
-    const inlineStyle = document.querySelector('.darkreader--inline');
-    if (!inlineStyle?.parentNode) {
+function createImageStyle(id: string, prevStyle: Element | null, rules: string[]) {
+    const parent = prevStyle?.parentNode;
+    if (!parent) {
         return;
     }
-    document.querySelector('.darkreader--inline-image')?.remove();
+    parent.querySelector(`.darkreader--${id}`)?.remove();
+    if (rules.length === 0) {
+        return;
+    }
     const style = document.createElement('style');
     style.classList.add('darkreader');
-    style.classList.add('darkreader--inline-image');
+    style.classList.add(`darkreader--${id}`);
     style.media = 'screen';
     const insertRules = () => {
         const {sheet} = style;
         if (sheet && sheet.cssRules.length === 0) {
-            getInlineImageRules().forEach((rule) => sheet.insertRule(rule));
+            rules.forEach((rule) => {
+                try {
+                    sheet.insertRule(rule, sheet.cssRules.length);
+                } catch (err) {
+                    logWarn(err);
+                }
+            });
         }
     };
-    inlineStyle.parentNode.insertBefore(style, inlineStyle.nextSibling);
+    parent.insertBefore(style, prevStyle.nextSibling);
     insertRules();
-    if (getStyleInjectionMode() === 'next') {
-        setupNodePositionWatcher(style, 'inline-image', insertRules);
+    if (parent === document.head && getStyleInjectionMode() === 'next') {
+        setupNodePositionWatcher(style, id, insertRules);
     }
+}
+
+const shouldGuardOverrideImages = __FIREFOX_MV2__ || __THUNDERBIRD__;
+
+function getOverrideCSS() {
+    const cssText = fixes?.css ? replaceCSSTemplates(fixes.css) : '';
+    const imageRules = shouldGuardOverrideImages ? getPageImageRules(cssText) : [];
+    return {
+        cssText: shouldGuardOverrideImages ? removePageImages(cssText) : cssText,
+        imageRules,
+    };
 }
 
 function createStaticStyleOverrides() {
@@ -346,7 +368,7 @@ function createStaticStyleOverrides() {
     staticStyleInjector.inject('invert', getInversionStyleValue(document), 'beginning');
     staticStyleInjector.inject('inline', getInlineOverrideStyle(), 'beginning');
     if (__FIREFOX_MV2__) {
-        createInlineImageStyle();
+        createImageStyle('inline-image', document.querySelector('.darkreader--inline'), getInlineImageRules());
     }
 
     const selectionColors = theme?.selectionColor ? getSelectionColor(theme) : null;
@@ -377,7 +399,11 @@ function createStaticStyleOverrides() {
         proxyScript.remove();
     }
 
-    staticStyleInjector.inject('override', fixes && fixes.css ? replaceCSSTemplates(fixes.css) : '', 'ending');
+    const {cssText, imageRules} = getOverrideCSS();
+    staticStyleInjector.inject('override', cssText, 'ending');
+    if (shouldGuardOverrideImages) {
+        createImageStyle('override-image', document.querySelector('.darkreader--override'), imageRules);
+    }
 }
 
 const shadowRootsWithOverrides = new Set<ShadowRoot>();
@@ -387,8 +413,12 @@ function createShadowStaticStyleOverridesInner(root: ShadowRoot) {
     inlineStyle.textContent = getInlineOverrideStyle();
     root.insertBefore(inlineStyle, root.firstChild);
     const overrideStyle = createOrUpdateStyle('darkreader--override', root);
-    overrideStyle.textContent = fixes && fixes.css ? replaceCSSTemplates(fixes.css) : '';
+    const {cssText, imageRules} = getOverrideCSS();
+    overrideStyle.textContent = cssText;
     root.insertBefore(overrideStyle, inlineStyle.nextSibling);
+    if (shouldGuardOverrideImages) {
+        createImageStyle('override-image', overrideStyle, imageRules);
+    }
 
     const invertStyle = createOrUpdateStyle('darkreader--invert', root);
     invertStyle.textContent = getInversionStyleValue(root);
@@ -1082,6 +1112,7 @@ export function removeDynamicTheme(): void {
     shadowRootsWithOverrides.forEach((root) => {
         removeNode(root.querySelector('.darkreader--inline'));
         removeNode(root.querySelector('.darkreader--override'));
+        removeNode(root.querySelector('.darkreader--override-image'));
         removeNode(root.querySelector('.darkreader--invert'));
     });
     shadowRootsWithOverrides.clear();

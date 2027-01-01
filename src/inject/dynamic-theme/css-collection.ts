@@ -72,6 +72,8 @@ export async function collectCSS(): Promise<string> {
     }
 
     addStaticCSS('.darkreader--override', 'Override Style');
+    const overrideImageStyle = document.querySelector<HTMLStyleElement>('.darkreader--override-image');
+    forEach(overrideImageStyle?.sheet?.cssRules ?? [], (rule) => css.push(rule.cssText));
 
     return css.join('\n');
 }

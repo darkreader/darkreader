@@ -141,13 +141,17 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
 
     let syncStyle: HTMLStyleElement | SVGStyleElement | null = null;
 
+    let outdatedStyle: Element | null = null;
+
     if (inMode === 'next') {
-        const prevStyles: HTMLStyleElement[] = [];
         let next: Element | null = element;
         while ((next = next.nextElementSibling) && next.matches('.darkreader')) {
-            prevStyles.push(next as HTMLStyleElement);
+            const isStyle = next instanceof HTMLStyleElement || next instanceof SVGStyleElement;
+            if (isStyle && next.matches('.darkreader--sync') && !syncStyleSet.has(next as HTMLStyleElement)) {
+                outdatedStyle = next;
+                break;
+            }
         }
-        syncStyle = prevStyles.find((el) => el.matches('.darkreader--sync') && !syncStyleSet.has(el)) || null;
     }
 
     let syncStylePositionWatcher: ReturnType<typeof watchForNodePosition> | null = null;
@@ -157,7 +161,7 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
     const isAsyncCancelled = () => cancelAsyncOperations;
 
     const sheetModifier = createStyleSheetModifier();
-    let isSyncStylePrivileged = Boolean(syncStyle);
+    let isSyncStylePrivileged = false;
 
     const observer = new MutationObserver((mutations) => {
         if (mutations.some((m) => m.type === 'characterData') && containsCSSImport()) {
@@ -453,6 +457,8 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
             if (!syncStyle) {
                 createSyncStyle();
                 isSyncStylePrivileged = false;
+                removeNode(outdatedStyle);
+                outdatedStyle = null;
             }
 
             syncStylePositionWatcher && syncStylePositionWatcher.stop();
@@ -551,6 +557,7 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
         pause();
         corsCopies.delete(element);
         removeNode(syncStyle);
+        removeNode(outdatedStyle);
         loadingEnd();
         if (rejectorsForLoadingLinks.has(loadingLinkId)) {
             const reject = rejectorsForLoadingLinks.get(loadingLinkId);

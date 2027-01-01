@@ -53,8 +53,17 @@ let ignoredInlineSelectors: string[] = [];
 
 let staticStyleMap = new WeakMap<ParentNode, Map<string, HTMLStyleElement>>();
 
+function findStyle(className: string, root: ParentNode): HTMLStyleElement | null {
+    for (const element of root.querySelectorAll(`.darkreader.${className}`)) {
+        if (element instanceof HTMLStyleElement) {
+            return element;
+        }
+    }
+    return null;
+}
+
 function createOrUpdateStyle(className: string, root: ParentNode = document.head || document): HTMLStyleElement {
-    let element: HTMLStyleElement | null = root.querySelector(`.${className}`);
+    let element = findStyle(className, root);
     if (!staticStyleMap.has(root)) {
         staticStyleMap.set(root, new Map());
     }
@@ -70,19 +79,6 @@ function createOrUpdateStyle(className: string, root: ParentNode = document.head
         element.media = 'screen';
         element.textContent = '';
         classMap.set(className, element);
-    }
-    return element;
-}
-
-/**
- * Note: This function is used only with MV2.
- */
-function createOrUpdateScript(className: string, root: ParentNode = document.head || document): HTMLScriptElement {
-    let element: HTMLScriptElement | null = root.querySelector(`.${className}`);
-    if (!element) {
-        element = document.createElement('script');
-        element.classList.add('darkreader');
-        element.classList.add(className);
     }
     return element;
 }
@@ -157,7 +153,7 @@ function updateInversionStyle(root: Document | ShadowRoot) {
     }
 
     const parent = root instanceof Document ? root.head : root;
-    const invertStyle = parent?.querySelector<HTMLStyleElement>('.darkreader--invert');
+    const invertStyle = parent && findStyle('darkreader--invert', parent);
     if (invertStyle && invertStyle.textContent !== cssText) {
         invertStyle.textContent = cssText;
     }
@@ -398,7 +394,9 @@ function createStaticStyleOverrides() {
         // Notify the dedicated injector of the data.
         document.dispatchEvent(new CustomEvent('__darkreader__stylesheetProxy__arg', {detail: {enableStyleSheetsProxy, enableCustomElementRegistryProxy}}));
     } else {
-        const proxyScript = createOrUpdateScript('darkreader--proxy');
+        const proxyScript = document.createElement('script');
+        proxyScript.classList.add('darkreader');
+        proxyScript.classList.add('darkreader--proxy');
         proxyScript.append(`(${injectProxy})(${enableStyleSheetsProxy}, ${enableCustomElementRegistryProxy})`);
         document.head.insertBefore(proxyScript, document.head.querySelector('.darkreader')?.nextSibling ?? document.head.firstElementChild);
         proxyScript.remove();
@@ -1118,10 +1116,13 @@ export function removeDynamicTheme(): void {
         removeProxy();
     }
     shadowRootsWithOverrides.forEach((root) => {
-        removeNode(root.querySelector('.darkreader--inline'));
-        removeNode(root.querySelector('.darkreader--override'));
-        removeNode(root.querySelector('.darkreader--override-image'));
-        removeNode(root.querySelector('.darkreader--invert'));
+        const selector = [
+            '.darkreader--inline',
+            '.darkreader--override',
+            '.darkreader--override-image',
+            '.darkreader--invert',
+        ].join(', ');
+        forEach(root.querySelectorAll(selector), removeNode);
     });
     shadowRootsWithOverrides.clear();
     forEach(styleManagers.keys(), (el) => removeManager(el));

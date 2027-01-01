@@ -145,9 +145,9 @@ export function splitExcluding(input: string, separator: string, excludeRanges: 
     let commaIndex = -1;
     let currIndex = 0;
     while ((commaIndex = indexOfExcluding(input, separator, currIndex, excludeRanges)) >= 0) {
-        parts.push(input.substring(currIndex, commaIndex).trim());
+        parts.push(input.substring(currIndex, commaIndex));
         currIndex = commaIndex + 1;
     }
-    parts.push(input.substring(currIndex).trim());
+    parts.push(input.substring(currIndex));
     return parts;
 }

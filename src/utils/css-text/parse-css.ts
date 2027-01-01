@@ -1,7 +1,7 @@
 import {getOpenCloseRange, splitExcluding} from '../text';
 import type {TextRange} from '../text';
 
-import {removeCSSComments} from './css-text';
+import {maskCSSStrings, removeCSSComments} from './css-text';
 
 export interface ParsedDeclaration {
     property: string;
@@ -33,36 +33,49 @@ interface ParsedBlock {
     rules: ParsedCSS;
 }
 
-export function parseCSS(cssText: string): ParsedCSS {
-    return parseBlock(removeCSSComments(cssText)).rules;
+interface CSSSource {
+    text: string;
+    masked: string;
 }
 
-function parseBlock(cssText: string): ParsedBlock {
-    cssText = cssText.trim();
-    const block: ParsedBlock = {declarations: [], rules: []};
-    if (!cssText) {
-        return block;
-    }
+export function parseCSS(cssText: string): ParsedCSS {
+    const text = removeCSSComments(cssText);
+    return parseBlock({text, masked: maskCSSStrings(text)}).rules;
+}
 
-    // Find {...} ranges excluding inside of "...", [...] etc.
-    const excludeRanges = getTokenExclusionRanges(cssText);
-    const bracketRanges = getAllOpenCloseRanges(cssText, '{', '}', excludeRanges);
+const textStartRegex = /[^ \t\n\r\f]|$/;
+const trailingSpaceRegex = /[ \t\n\r\f]+$/;
+
+function sliceSource({text, masked}: CSSSource, start: number, end = masked.length): CSSSource {
+    const part = masked.substring(start, end);
+    const from = start + part.search(textStartRegex);
+    const to = Math.max(from, start + part.replace(trailingSpaceRegex, '').length);
+    return {text: text.substring(from, to), masked: masked.substring(from, to)};
+}
+
+function parseBlock(source: CSSSource): ParsedBlock {
+    const block: ParsedBlock = {declarations: [], rules: []};
+    const {masked} = source;
+
+    const excludeRanges = getTokenExclusionRanges(masked);
+    const bracketRanges = getAllOpenCloseRanges(masked, '{', '}', excludeRanges);
 
     let ruleStart = 0;
     bracketRanges.forEach((brackets) => {
-        const statements = splitStatements(cssText.substring(ruleStart, brackets.start));
+        const statements = splitSource(sliceSource(source, ruleStart, brackets.start), ';');
         const key = statements.pop()!;
         statements.forEach((statement) => parseStatement(statement, block));
-        const {declarations, rules} = parseBlock(cssText.substring(brackets.start + 1, brackets.end - 1));
+        const {declarations, rules} = parseBlock(sliceSource(source, brackets.start + 1, brackets.end - 1));
 
-        if (key.startsWith('@')) {
-            const rule: ParsedAtRule = {...parseAtRuleKey(key), rules};
+        if (key.text.startsWith('@')) {
+            const rule: ParsedAtRule = {...parseAtRuleKey(key.text), rules};
             if (declarations.length > 0) {
                 rule.declarations = declarations;
             }
             block.rules.push(rule);
         } else {
-            const rule: ParsedStyleRule = {selectors: parseSelectors(key), declarations};
+            const selectors = splitSource(key, ',').map(({text}) => text);
+            const rule: ParsedStyleRule = {selectors, declarations};
             if (rules.length > 0) {
                 rule.rules = rules;
             }
@@ -71,7 +84,7 @@ function parseBlock(cssText: string): ParsedBlock {
 
         ruleStart = brackets.end;
     });
-    splitStatements(cssText.substring(ruleStart)).forEach((statement) => parseStatement(statement, block));
+    splitSource(sliceSource(source, ruleStart), ';').forEach((statement) => parseStatement(statement, block));
 
     return block;
 }
@@ -80,7 +93,7 @@ function parseAtRuleKey(key: string) {
     const typeEndIndex = key.search(/[\s\("']/);
     return {
         type: typeEndIndex < 0 ? key : key.substring(0, typeEndIndex),
-        query: typeEndIndex < 0 ? '' : key.substring(typeEndIndex).trim(),
+        query: typeEndIndex < 0 ? '' : key.substring(typeEndIndex).trimStart(),
     };
 }
 
@@ -100,41 +113,41 @@ function getAllOpenCloseRanges(
     return ranges;
 }
 
-function getTokenExclusionRanges(cssText: string) {
-    const singleQuoteGoesFirst = cssText.indexOf("'") < cssText.indexOf('"');
-    const firstQuote = singleQuoteGoesFirst ? "'" : '"';
-    const secondQuote = singleQuoteGoesFirst ? '"' : "'";
-    const excludeRanges: TextRange[] = getAllOpenCloseRanges(cssText, firstQuote, firstQuote);
-    excludeRanges.push(...getAllOpenCloseRanges(cssText, secondQuote, secondQuote, excludeRanges));
-    excludeRanges.push(...getAllOpenCloseRanges(cssText, '[', ']', excludeRanges));
-    excludeRanges.push(...getAllOpenCloseRanges(cssText, '(', ')', excludeRanges));
+function getTokenExclusionRanges(masked: string) {
+    const excludeRanges: TextRange[] = getAllOpenCloseRanges(masked, '[', ']');
+    excludeRanges.push(...getAllOpenCloseRanges(masked, '(', ')', excludeRanges));
     // Color templates used in sites fixes like ${black}
-    excludeRanges.push(...getAllOpenCloseRanges(cssText, '${', '}', excludeRanges));
-    excludeRanges.push(...getAllOpenCloseRanges(cssText, '#{', '}', excludeRanges));
+    excludeRanges.push(...getAllOpenCloseRanges(masked, '${', '}', excludeRanges));
+    excludeRanges.push(...getAllOpenCloseRanges(masked, '#{', '}', excludeRanges));
     return excludeRanges;
 }
 
-function parseSelectors(selectorText: string) {
-    const excludeRanges = getTokenExclusionRanges(selectorText);
-    return splitExcluding(selectorText, ',', excludeRanges);
+function splitSource(source: CSSSource, separator: string): CSSSource[] {
+    const parts: CSSSource[] = [];
+    let start = 0;
+    splitExcluding(source.masked, separator, getTokenExclusionRanges(source.masked)).forEach((part) => {
+        parts.push(sliceSource(source, start, start + part.length));
+        start += part.length + separator.length;
+    });
+    return parts;
 }
 
-function splitStatements(cssText: string) {
-    return splitExcluding(cssText, ';', getTokenExclusionRanges(cssText));
-}
+const importantRegex = /!important$/;
 
-function parseStatement(statement: string, block: ParsedBlock) {
-    if (statement.startsWith('@')) {
-        block.rules.push({...parseAtRuleKey(statement), rules: [], isStatement: true});
+function parseStatement(statement: CSSSource, block: ParsedBlock) {
+    const {text, masked} = statement;
+    if (text.startsWith('@')) {
+        block.rules.push({...parseAtRuleKey(text), rules: [], isStatement: true});
         return;
     }
-    const colonIndex = statement.indexOf(':');
+    const colonIndex = masked.indexOf(':');
     if (colonIndex > 0) {
-        const importantIndex = statement.indexOf('!important');
+        const importantIndex = masked.search(importantRegex);
+        const important = importantIndex > colonIndex;
         block.declarations.push({
-            property: statement.substring(0, colonIndex).trim(),
-            value: statement.substring(colonIndex + 1, importantIndex > 0 ? importantIndex : statement.length).trim(),
-            important: importantIndex > 0,
+            property: sliceSource(statement, 0, colonIndex).text,
+            value: sliceSource(statement, colonIndex + 1, important ? importantIndex : masked.length).text,
+            important,
         });
     }
 }

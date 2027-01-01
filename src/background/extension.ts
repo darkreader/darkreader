@@ -14,7 +14,7 @@ import {PromiseBarrier} from '../utils/promise-barrier';
 import {StateManager} from '../utils/state-manager';
 import {getActiveTab} from '../utils/tabs';
 import {isInTimeIntervalLocal, nextTimeInterval, isNightAtLocation, nextTimeChangeAtLocation, getDuration} from '../utils/time';
-import {isURLInList, getURLHostOrProtocol, isURLEnabled, isPDF} from '../utils/url';
+import {isURLInList, getToggledHost, isURLEnabled, isPDF} from '../utils/url';
 
 import ConfigManager from './config-manager';
 import DevTools from './devtools';
@@ -597,7 +597,7 @@ export class Extension {
         }
         const {url} = tab;
         const isInDarkList = ConfigManager.isURLInDarkList(url);
-        const host = getURLHostOrProtocol(url);
+        const host = getToggledHost(url, settings);
 
         function getToggledList(sourceList: string[]) {
             const list = sourceList.slice();

@@ -74,9 +74,22 @@ export function getURLHostOrProtocol($url: string): string {
     if (url.host) {
         return url.host;
     } else if (url.protocol === 'file:') {
-        return url.pathname;
+        const isFolder = url.pathname.length > 1 && url.pathname.endsWith('/');
+        return isFolder ? `file://${url.pathname}` : url.pathname;
     }
     return url.protocol;
+}
+
+export function getToggledHost(url: string, {enabledFor, disabledFor}: UserSettings): string {
+    const host = getURLHostOrProtocol(url);
+    if (host.startsWith('file://')) {
+        // Folders used to be saved without the protocol
+        const path = host.substring('file://'.length);
+        if (enabledFor.includes(path) || disabledFor.includes(path)) {
+            return path;
+        }
+    }
+    return host;
 }
 
 export function compareURLPatterns(a: string, b: string): number {
@@ -276,8 +289,11 @@ function matchPreparedURLPattern(u: PreparedURL | null, p: PreparedPattern | nul
     return true;
 }
 
+// Local folders used to be saved without a protocol, but should not be treated as regular expressions
+const localFolderRegex = /^\/([a-z]:|Users|Volumes|home|media|mnt|run\/media|private|tmp)\/[^\\]+\/$/i;
+
 export function isRegExp(pattern: string): boolean {
-    return pattern.startsWith('/') && pattern.endsWith('/') && pattern.length > 2;
+    return pattern.startsWith('/') && pattern.endsWith('/') && pattern.length > 2 && !localFolderRegex.test(pattern);
 }
 
 export const MAX_REGEXP_URL_LENGTH = 1024;

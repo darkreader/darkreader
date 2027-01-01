@@ -213,6 +213,8 @@ export function validateTheme(theme: Partial<Theme> | null | undefined): ThemeVa
     validateProperty(theme, 'darkSchemeTextColor', isRegExpMatch(/^#[0-9a-f]{6}$/i), DEFAULT_THEME);
     validateProperty(theme, 'lightSchemeBackgroundColor', isRegExpMatch(/^#[0-9a-f]{6}$/i), DEFAULT_THEME);
     validateProperty(theme, 'lightSchemeTextColor', isRegExpMatch(/^#[0-9a-f]{6}$/i), DEFAULT_THEME);
+    validateProperty(theme, 'secondaryBackgroundColor' as keyof Theme, (x: any) => x === '' || isRegExpMatch(/^#[0-9a-f]{6}$/i)(x), DEFAULT_THEME);
+    validateProperty(theme, 'secondaryTextColor' as keyof Theme, (x: any) => x === '' || isRegExpMatch(/^#[0-9a-f]{6}$/i)(x), DEFAULT_THEME);
     validateProperty(theme, 'scrollbarColor', (x: any) => x === '' || isRegExpMatch(/^(auto|#[0-9a-f]{6})$/i)(x), DEFAULT_THEME);
     validateProperty(theme, 'selectionColor', isRegExpMatch(/^(auto|#[0-9a-f]{6})$/i), DEFAULT_THEME);
     validateProperty(theme, 'styleSystemControls', isBoolean, DEFAULT_THEME);

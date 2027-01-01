@@ -59,9 +59,9 @@ export function ImportSettings(props: ViewProps): Malevic.Child {
                     showDialog(`The given file has incorrect JSON: ${count > 1 ? `${count} errors, including ${errors[0]}` : errors[0]}`);
                     return;
                 }
-                const {settings, hasDisabledCSS} = validateImportedSettings(validated);
-                props.actions.changeSettings(settings);
-                showDialog(getImportResultMessage(hasDisabledCSS));
+                const imported = validateImportedSettings(validated);
+                props.actions.changeSettings(imported.settings);
+                showDialog(getImportResultMessage(imported));
             } catch (err) {
                 console.error(err);
                 showDialog('Failed to read file');

@@ -3,14 +3,14 @@ import {formatParsedCSS} from './format-css';
 import {isParsedStyleRule, parseCSS} from './parse-css';
 import type {ParsedAtRule, ParsedCSS, ParsedDeclaration, ParsedStyleRule} from './parse-css';
 
-const stringRegex = /(["'])((?:(?!\1)[^\\\n]|\\[\s\S]|\\$)*)(\1?)/y;
+const stringRegex = /(["'])((?:(?!\1)[^\\\n]|\\(?:[0-9a-f]{1,6}[ \t\n]?|[\s\S]|$))*)(\1?)/iy;
 const nameRegex = /((?:[\w\-]|[\u0080-\uffff]|\\(?:[0-9a-f]{1,6}[ \t\n]|[^\n]|$))+)(\(?)/iy;
 const quotedURLStartRegex = /[ \t\n]*(?=["'])/y;
 const unquotedURLRegex = /[ \t\n]*([^\\"'() \t\n]*(?:\\(?:[0-9a-f]{1,6}[ \t\n]|[^\n]|$)[^\\"'() \t\n]*)*)[ \t\n]*(\)|$)/iy;
 const invalidURLRegex = /[^\\)]*(?:\\[\s\S]?[^\\)]*)*(\)?)/y;
 
-const localURLRegex = /^[ \t\n]*(?:data:|#)/i;
-const loadingFunctionRegex = /(?:url|src|image-set)$/;
+const localURLRegex = /^[ \t\n]*(?:data:[^#]*$|#)/i;
+const loadingFunctionRegex = /(?:url|src|image-set|image-rect)$/;
 
 function inspectCSS(cssText: string): {isExternal: boolean; isUnclosed: boolean} {
     const text = cssText.replace(/\r\n?|\f/g, '\n').replaceAll('\0', '\ufffd');
@@ -109,14 +109,14 @@ function commentOutRules(rules: ParsedCSS) {
 }
 
 export function disableExternalCSS(cssText: string): string {
-    if (!inspectCSS(cssText).isExternal) {
+    if (!shouldCommentOut(cssText)) {
         return cssText;
     }
     const normalized = cssText.replace(/\r\n?|\f/g, '\n');
     const parsed = parseCSS(normalized);
     commentOutRules(parsed);
     const result = formatParsedCSS(parsed);
-    if (inspectCSS(result).isExternal) {
+    if (shouldCommentOut(result)) {
         return `/* ${normalized.replaceAll('*/', '* /')} */`;
     }
     return result;

@@ -106,7 +106,7 @@ export function isURLInList(url: string, list: string[]): boolean {
 export function isURLMatched(url: string, urlTemplate: string): boolean {
     if (isRegExp(urlTemplate)) {
         const regexp = createRegExp(urlTemplate);
-        return regexp ? regexp.test(url) : false;
+        return regexp ? testRegExp(regexp, url) : false;
     }
     return matchURLPattern(url, urlTemplate);
 }
@@ -277,8 +277,14 @@ function matchPreparedURLPattern(u: PreparedURL | null, p: PreparedPattern | nul
     return true;
 }
 
-function isRegExp(pattern: string) {
+export function isRegExp(pattern: string): boolean {
     return pattern.startsWith('/') && pattern.endsWith('/') && pattern.length > 2;
+}
+
+export const MAX_REGEXP_URL_LENGTH = 1024;
+
+function testRegExp(regexp: RegExp, url: string) {
+    return regexp.test(url.substring(0, MAX_REGEXP_URL_LENGTH));
 }
 
 const REGEXP_CACHE_SIZE = 1024;
@@ -502,7 +508,7 @@ export function getURLMatchesFromIndexedList<T>(url: string, trie: URLTrie<T>, b
     };
 
     for (const r of trie.regexps) {
-        if (r.regexp.test(url)) {
+        if (testRegExp(r.regexp, url)) {
             push(r.data);
             if (breakOnFirstMatch) {
                 return matches;

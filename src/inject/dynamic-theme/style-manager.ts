@@ -4,7 +4,7 @@ import {cssStringRegex, maskCSSStrings, removeCSSComments} from '../../utils/css
 import {loadAsText} from '../../utils/network';
 import {isShadowDomSupported, isSafari, isFirefox} from '../../utils/platform';
 import {getParenthesesRange} from '../../utils/text';
-import {getAbsoluteURL, isRelativeHrefOnAbsolutePath} from '../../utils/url';
+import {canOpenFromStyle, getAbsoluteURL, isRelativeHrefOnAbsolutePath} from '../../utils/url';
 import {readCSSFetchCache, writeCSSFetchCache} from '../cache';
 import {watchForNodePosition, removeNode, iterateShadowHosts, addReadyStateCompleteListener, areListenersAlive} from '../utils/dom';
 import {logInfo, logWarn} from '../utils/log';
@@ -369,11 +369,12 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
     }
 
     async function createOrUpdateCORSCopy(cssText: string, cssBasePath: string) {
+        const styleURL = element instanceof HTMLLinkElement ? (element.sheet?.href || element.href) : location.href;
         if (cssText) {
             // Sometimes cross-origin stylesheets are protected from direct access
             // so need to load CSS text and insert it into style element
             try {
-                const fullCSSText = await replaceCSSImports(cssText, cssBasePath, element.sheet);
+                const fullCSSText = await replaceCSSImports(cssText, cssBasePath, styleURL, element.sheet);
                 if (corsCopies.has(element)) {
                     if ((corsCopiesTextLengths.get(element) ?? 0) < fullCSSText.length) {
                         corsCopies.get(element)!.replaceSync(fullCSSText);
@@ -758,6 +759,7 @@ const beforeImportRegex = /^(?:\s|<!--|-->|@charset\s+"[^"]*"\s*;|@layer\s[^;{}]
 async function replaceCSSImports(
     cssText: string,
     basePath: string,
+    styleURL: string,
     sheet: CSSStyleSheet | null,
     cache = new Map<string, string>(),
     depth = 0
@@ -767,7 +769,7 @@ async function replaceCSSImports(
     }
 
     cssText = removeCSSComments(cssText);
-    cssText = replaceCSSRelativeURLsWithAbsolute(cssText, basePath);
+    cssText = replaceCSSRelativeURLsWithAbsolute(cssText, basePath, styleURL);
 
     const importMatches = getCSSImports(cssText);
     let prev: {text: string; offset: number} | null = null;
@@ -783,21 +785,23 @@ async function replaceCSSImports(
         } else {
             const importURL = getCSSImportURL(match.text);
             const absoluteURL = getAbsoluteURL(basePath, importURL);
-            if (!importURL || !isCSSImportSupported(match.text)) {
+            if (!importURL || !isCSSImportSupported(match.text) || !canOpenFromStyle(absoluteURL, styleURL)) {
                 importedCSS = '';
             } else if (cache.has(absoluteURL)) {
                 importedCSS = cache.get(absoluteURL)!;
             } else {
                 try {
                     importedCSS = await loadImportText(absoluteURL, sheet);
-                    cache.set(absoluteURL, importedCSS);
+                    cache.set(absoluteURL, '');
                     importedCSS = await replaceCSSImports(
                         importedCSS,
                         getCSSBaseBath(absoluteURL),
+                        absoluteURL,
                         sheet,
                         cache,
                         depth + 1
                     );
+                    cache.set(absoluteURL, importedCSS);
                 } catch (err) {
                     logWarn(err);
                     importedCSS = '';

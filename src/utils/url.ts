@@ -35,14 +35,13 @@ export function getAbsoluteURL($base: string, $relative: string): string {
     if ($relative.match(/^data\\?\:/)) {
         return $relative;
     }
-    // Check if relative starts with `//hostname...`.
-    // We have to add a protocol to make it absolute.
-    if (/^\/\//.test($relative)) {
-        return fixBaseURL(`${location.protocol}${$relative}`);
-    }
     const b = parseURL($base);
     const a = parseURL($relative, b.href);
     return a.href;
+}
+
+export function canOpenFromStyle(url: string, styleURL: string): boolean {
+    return !url.startsWith('file:') || styleURL.startsWith('file:');
 }
 
 // Check if any relative URL is on the window.location;

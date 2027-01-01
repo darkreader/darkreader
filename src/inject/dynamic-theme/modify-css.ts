@@ -6,7 +6,7 @@ import {parseGradient} from '../../utils/css-text/parse-gradient';
 import {clamp} from '../../utils/math';
 import {isCSSColorSchemePropSupported, isLayerRuleSupported} from '../../utils/platform';
 import {getMatches} from '../../utils/text';
-import {getAbsoluteURL} from '../../utils/url';
+import {canOpenFromStyle, getAbsoluteURL} from '../../utils/url';
 import {readImageDetailsCache, writeImageDetailsCache} from '../cache';
 import {logWarn, logInfo} from '../utils/log';
 
@@ -432,6 +432,10 @@ function getRuleAbsoluteUrl(url: string, rule: CSSStyleRule): string {
     return getAbsoluteURL(baseURL, url);
 }
 
+function canRuleOpenURL(rule: CSSStyleRule, url: string): boolean {
+    return canOpenFromStyle(url, rule.parentStyleSheet?.href || location.href);
+}
+
 async function waitForMatchingElement(rule: CSSStyleRule): Promise<void> {
     const {parentStyleSheet} = rule;
     const scope = (parentStyleSheet && getSheetScope(parentStyleSheet)) ?? document;
@@ -464,6 +468,9 @@ export function guardImageDeclaration(
         value,
         (url) => getRuleAbsoluteUrl(url, rule),
         async (url) => {
+            if (!canRuleOpenURL(rule, url)) {
+                return false;
+            }
             await waitForMatchingElement(rule);
             return await checkImageAllowed(url);
         },
@@ -547,6 +554,10 @@ export function getBgImageModifier(
             return async (theme: Theme): Promise<string | null> => {
                 if (isURLEmpty) {
                     return "url('')";
+                }
+
+                if (!canRuleOpenURL(rule, url)) {
+                    return 'none';
                 }
 
                 await waitForMatchingElement(rule);

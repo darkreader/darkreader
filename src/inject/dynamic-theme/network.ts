@@ -2,6 +2,7 @@ import type {MessageBGtoCS, MessageCStoBG} from '../../definitions';
 import {MessageTypeBGtoCS, MessageTypeCStoBG} from '../../utils/message';
 import {countRequestFailure, hasTooManyFailures, isLocalURL, loadAsDataURL, loadAsText, readResponseAsDataURL, REDIRECT_ERROR, shouldIgnoreCors} from '../../utils/network';
 import {generateUID} from '../../utils/uid';
+import {injectPageHandlers} from '../utils/layout';
 
 declare const __CHROMIUM_MV2__: boolean;
 declare const __CHROMIUM_MV3__: boolean;
@@ -88,7 +89,7 @@ function waitForElementLoad(element: HTMLImageElement | SVGImageElement | HTMLLi
 
 const blockedImages = new Set<string>();
 
-document.addEventListener('securitypolicyviolation', (e) => {
+window.addEventListener('securitypolicyviolation', (e) => {
     if (e.isTrusted && e.disposition === 'enforce' && e.effectiveDirective === 'img-src') {
         blockedImages.add(e.blockedURI);
     }
@@ -121,11 +122,36 @@ export function isImageBlocked(url: string): boolean {
     return blockedImages.has(getReportedURL(url)) || (__FIREFOX_MV2__ && shouldBlockImage(url));
 }
 
+let checkChannel: HTMLElement | null = null;
+
+function getCheckChannel(): HTMLElement | null {
+    if (!checkChannel) {
+        if (__CHROMIUM_MV2__) {
+            injectPageHandlers();
+        }
+        const channel = document.createElement('div');
+        const event = new MouseEvent('__darkreader__loadChecksInit', {cancelable: true, relatedTarget: channel});
+        document.dispatchEvent(event);
+        if (event.defaultPrevented) {
+            checkChannel = channel;
+        }
+    }
+    return checkChannel;
+}
+
+if (__CHROMIUM_MV3__) {
+    getCheckChannel();
+}
+
+function requestPageLoad(element: HTMLImageElement | HTMLLinkElement): void {
+    getCheckChannel()?.dispatchEvent(new MouseEvent('__darkreader__loadCheckRequest', {relatedTarget: element}));
+}
+
 async function canPageLoadImage(url: string): Promise<boolean> {
     const image = new Image();
     image.dataset.url = url;
     const loaded = await waitForElementLoad(image, () => {
-        document.dispatchEvent(new MouseEvent('__darkreader__imageCheckRequest', {relatedTarget: image}));
+        requestPageLoad(image);
         return image.hasAttribute('src');
     });
     if (!image.hasAttribute('src')) {
@@ -212,7 +238,7 @@ async function tryLoadCSS(url: string): Promise<CSSCheckResult> {
         if (attrCount === 0) {
             (document.head || document.documentElement).appendChild(link);
         } else {
-            document.dispatchEvent(new MouseEvent('__darkreader__cssCheckRequest', {relatedTarget: link}));
+            requestPageLoad(link);
         }
         isAvailable = link.isConnected;
         wasModified = observer.takeRecords().length !== attrCount;
@@ -231,7 +257,7 @@ async function tryLoadCSS(url: string): Promise<CSSCheckResult> {
 const cssChecks = new Map<string, Promise<CSSCheckResult>>();
 
 export function checkCSSLoading(url: string): Promise<CSSCheckResult> {
-    if (!__CHROMIUM_MV2__ && !__CHROMIUM_MV3__ && !__FIREFOX_MV2__ && !__THUNDERBIRD__) {
+    if (__TEST__ && !__CHROMIUM_MV2__ && !__CHROMIUM_MV3__ && !__FIREFOX_MV2__ && !__THUNDERBIRD__) {
         return Promise.resolve('loaded');
     }
     let check = cssChecks.get(url);

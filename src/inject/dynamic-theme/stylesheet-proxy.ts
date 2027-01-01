@@ -224,21 +224,6 @@ export function injectProxy(enableStyleSheetsProxy: boolean, enableCustomElement
 
     documentEventListener('__darkreader__blobURLCheckRequest', checkBlobURLSupport);
 
-    function checkImage(e: MouseEvent) {
-        const image = e.relatedTarget as HTMLImageElement;
-        image.src = image.dataset.url!;
-    }
-
-    documentEventListener('__darkreader__imageCheckRequest', checkImage);
-
-    function checkCSS(e: MouseEvent) {
-        const link = e.relatedTarget as HTMLLinkElement;
-        link.href = link.dataset.url!;
-        (document.head || document.documentElement).append(link);
-    }
-
-    documentEventListener('__darkreader__cssCheckRequest', checkCSS);
-
     if (enableStyleSheetsProxy) {
         overrideProperty(Document, 'styleSheets', {
             get: (native) => function () {
@@ -400,6 +385,37 @@ export function handleLayoutRequests(): void {
         const target = apply(composedPath, e, [])[0];
         root && apply(getClientHeight, root, []);
         target !== doc && apply(getBoundingClientRect, target, []);
+        apply(preventDefault, e, []);
+    }, true);
+}
+
+export function handleLoadChecks(): void {
+    const {apply} = Reflect;
+    const {preventDefault, stopImmediatePropagation} = Event.prototype;
+    const {addEventListener} = EventTarget.prototype;
+    const {getAttribute, setAttribute} = Element.prototype;
+    const {appendChild} = Node.prototype;
+    const getRelatedTarget = Object.getOwnPropertyDescriptor(MouseEvent.prototype, 'relatedTarget')!.get!;
+    const getHead = Object.getOwnPropertyDescriptor(Document.prototype, 'head')!.get!;
+    const getDocumentElement = Object.getOwnPropertyDescriptor(Document.prototype, 'documentElement')!.get!;
+    const doc = document;
+
+    const startLoading = (e: Event) => {
+        const element = apply(getRelatedTarget, e, []);
+        const url = apply(getAttribute, element, ['data-url']);
+        if (element.localName === 'link') {
+            apply(setAttribute, element, ['href', url]);
+            const parent = apply(getHead, doc, []) || apply(getDocumentElement, doc, []);
+            apply(appendChild, parent, [element]);
+        } else {
+            apply(setAttribute, element, ['src', url]);
+        }
+    };
+
+    window.addEventListener('__darkreader__loadChecksInit', (e) => {
+        apply(stopImmediatePropagation, e, []);
+        const channel = apply(getRelatedTarget, e, []);
+        apply(addEventListener, channel, ['__darkreader__loadCheckRequest', startLoading]);
         apply(preventDefault, e, []);
     }, true);
 }

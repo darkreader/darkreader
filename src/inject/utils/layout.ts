@@ -1,21 +1,21 @@
-import {handleLayoutRequests} from '../dynamic-theme/stylesheet-proxy';
+import {handleLayoutRequests, handleLoadChecks} from '../dynamic-theme/stylesheet-proxy';
 
 import {areListenersAlive} from './dom';
 
 declare const __CHROMIUM_MV2__: boolean;
 declare const __CHROMIUM_MV3__: boolean;
 
-let wasHandlerInjected = false;
+let wereHandlersInjected = false;
 
-function injectLayoutHandler() {
+export function injectPageHandlers(): void {
     const parent = document.head || document.documentElement;
-    if (wasHandlerInjected || !parent) {
+    if (wereHandlersInjected || !parent) {
         return;
     }
-    wasHandlerInjected = true;
+    wereHandlersInjected = true;
     const script = document.createElement('script');
     script.classList.add('darkreader');
-    script.append(`(${handleLayoutRequests})();`);
+    script.append(`(${handleLayoutRequests})();\n(${handleLoadChecks})();`);
     parent.append(script);
     script.remove();
 }
@@ -28,7 +28,7 @@ export function calculateLayout(target: Document | Element = document): boolean 
         return false;
     }
     if (__CHROMIUM_MV2__) {
-        injectLayoutHandler();
+        injectPageHandlers();
     }
     const event = new CustomEvent('__darkreader__calculateLayout', {cancelable: true, composed: true});
     target.dispatchEvent(event);

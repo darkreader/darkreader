@@ -383,7 +383,7 @@ export function createOptimizedTreeObserver(root: Document | ShadowRoot, callbac
 }
 
 let wereListenersCalled = false;
-document.addEventListener('__darkreader__listenersCheck', () => wereListenersCalled = true);
+window.addEventListener('__darkreader__listenersCheck', () => wereListenersCalled = true, true);
 
 export function areListenersAlive(): boolean {
     wereListenersCalled = false;

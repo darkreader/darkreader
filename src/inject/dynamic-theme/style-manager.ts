@@ -656,7 +656,7 @@ function isCSSImportSupported(importDeclaration: string): boolean {
 
 const blockedUrls = new Set<string>();
 
-document.addEventListener('securitypolicyviolation', (e) => {
+window.addEventListener('securitypolicyviolation', (e) => {
     if (e.isTrusted && e.disposition === 'enforce' && e.effectiveDirective.startsWith('style-src')) {
         blockedUrls.add(e.blockedURI);
     }
@@ -692,7 +692,7 @@ function hasLoadedImport(sheet: CSSStyleSheet | null, url: string): boolean {
 
 async function loadLinkText(url: string, isLoaded: boolean) {
     throwIfBlocked(url);
-    if (!isLoaded && !canTrustReports() && await checkCSSLoading(url) === 'failed') {
+    if (!isLoaded && !canTrustReports() && await checkCSSLoading(url) !== 'loaded') {
         throw new Error(`Link loading blocked ${url}`);
     }
     return await loadText(url, isLoaded);

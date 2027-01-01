@@ -1,6 +1,6 @@
 import {logInfo} from '../utils/log';
 
-import {handleLayoutRequests, injectProxy} from './stylesheet-proxy';
+import {handleLayoutRequests, handleLoadChecks, injectProxy} from './stylesheet-proxy';
 
 document.currentScript && document.currentScript.remove();
 
@@ -41,6 +41,7 @@ function dedicatedPath() {
 }
 
 handleLayoutRequests();
+handleLoadChecks();
 
 function inject() {
     if (document.documentElement.dataset[key] !== undefined) {

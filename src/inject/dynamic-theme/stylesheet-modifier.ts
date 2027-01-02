@@ -2,7 +2,8 @@ import type {Theme} from '../../definitions';
 import {isChromium} from '../../utils/platform';
 import {createAsyncTasksQueue} from '../../utils/throttle';
 
-import {iterateCSSRules, iterateCSSDeclarations, isMediaRule, isLayerRule, isContainerRule, isStyleRule} from './css-rules';
+import type {CSSStyleOrNestedDeclarationsRule} from './css-rules';
+import {iterateCSSRules, iterateCSSDeclarations, isMediaRule, isLayerRule, isContainerRule, isStyleRule, isSupportsRule} from './css-rules';
 import {themeCacheKeys} from './modify-colors';
 import type {ModifiableCSSDeclaration, ModifiableCSSRule} from './modify-css';
 import {getModifiableCSSDeclaration, guardImageDeclaration} from './modify-css';
@@ -70,17 +71,23 @@ export function createStyleSheetModifier(): StyleSheetModifier {
         return key;
     }
 
-    function getStyleRuleKey(rule: CSSStyleRule) {
+    function getStyleRuleKey(rule: CSSStyleOrNestedDeclarationsRule) {
         let key = getCSSTextKey(rule.cssText);
-        if (isMediaRule(rule.parentRule)) {
-            key = `${getCSSTextKey(rule.parentRule.media.mediaText)}{${key}}`;
-        }
-        if (isLayerRule(rule.parentRule)) {
-            key = `${getCSSTextKey(rule.parentRule.name)}{${key}}`;
-        }
-        if (isContainerRule(rule.parentRule)) {
-            const {containerName, containerQuery} = rule.parentRule;
-            key = `${getCSSTextKey(`${containerName} ${containerQuery}`)}{${key}}`;
+        let parent = rule.parentRule;
+        while (parent) {
+            if (isStyleRule(parent)) {
+                key = `${getCSSTextKey(parent.selectorText)}{${key}}`;
+            } else if (isMediaRule(parent)) {
+                key = `${getCSSTextKey(parent.media.mediaText)}{${key}}`;
+            } else if (isLayerRule(parent)) {
+                key = `${getCSSTextKey(parent.name)}{${key}}`;
+            } else if (isContainerRule(parent)) {
+                const {containerName, containerQuery} = parent;
+                key = `${getCSSTextKey(`${containerName} ${containerQuery}`)}{${key}}`;
+            } else if (isSupportsRule(parent)) {
+                key = `${getCSSTextKey(parent.conditionText)}{${key}}`;
+            }
+            parent = parent.parentRule;
         }
         return key;
     }
@@ -144,7 +151,8 @@ export function createStyleSheetModifier(): StyleSheetModifier {
             let modRule: ModifiableCSSRule | null = null;
             if (modDecs.length > 0) {
                 const parentRule = rule.parentRule!;
-                modRule = {selector: rule.selectorText, declarations: modDecs, parentRule, sourceRule: rule};
+                const selector = isStyleRule(rule) ? rule.selectorText : '&';
+                modRule = {selector, declarations: modDecs, parentRule, sourceRule: rule};
                 modRules.push(modRule);
             }
             rulesModCache.set(key, modRule!);

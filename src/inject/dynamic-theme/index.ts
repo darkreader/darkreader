@@ -190,8 +190,6 @@ function getStyleScopes(root: Document | ShadowRoot): StyleSource[][] {
     return scopes;
 }
 
-const isPageContentWrapped = __FIREFOX_MV2__ || __THUNDERBIRD__;
-
 function getInversionStyleValue(root: Document | ShadowRoot): string {
     if (!theme) {
         return '';
@@ -301,8 +299,7 @@ function getInversionStyleValue(root: Document | ShadowRoot): string {
         }
     });
 
-    const cssText = rules.join('\n');
-    return isPageContentWrapped ? removeUnexpectedFilterRules(cssText) : cssText;
+    return removeUnexpectedFilterRules(rules.join('\n'));
 }
 
 function createImageStyle(id: string, prevStyle: Element | null, rules: string[]) {

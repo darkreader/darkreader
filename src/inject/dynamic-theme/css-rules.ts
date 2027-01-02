@@ -1,5 +1,5 @@
 import {forEach} from '../../utils/array';
-import {createCSSMatcher, createCSSReplacer, cssStringRegex, cssURLKeyword, getCSSAtRuleRange, maskCSSStrings, removeCSSComments, unescapeCSS} from '../../utils/css-text/css-text';
+import {createCSSMatcher, createCSSReplacer, cssStringRegex, cssURLKeyword, getCSSAtRuleRange, maskCSSStrings, removeCSSComments, trimCSS, unescapeCSS} from '../../utils/css-text/css-text';
 import {isContainerRuleSupported, isLayerRuleSupported, isSafari} from '../../utils/platform';
 import {escapeRegExpSpecialChars} from '../../utils/text';
 import {canOpenFromStyle, parseURL, getAbsoluteURL} from '../../utils/url';
@@ -92,14 +92,14 @@ const shorthandVarDependantProperties = [
 ];
 
 const shorthandVarDepPropRegexps = isSafari ? shorthandVarDependantProperties.map((prop) => {
-    const regexp = new RegExp(`(?:^|[\\s;])${prop}:\\s*([^;]*)`);
+    const regexp = new RegExp(`(?:^|[ \\t\\n\\r\\f;])${prop}:([^;]*)`);
     return [prop, regexp] as [string, RegExp];
 }) : null;
 
 export function iterateCSSDeclarations(style: CSSStyleDeclaration, callback: (property: string, value: string) => void): void {
     const cssText = style.cssText;
     const iterate = cssText.includes('/*') ? (property: string, value: string) => {
-        const cleanValue = value.includes('/*') ? removeCSSComments(value).trim() : value;
+        const cleanValue = value.includes('/*') ? trimCSS(removeCSSComments(value)) : value;
         cleanValue && callback(property, cleanValue);
     } : callback;
     if (cssText.includes('var(')) {
@@ -111,7 +111,7 @@ export function iterateCSSDeclarations(style: CSSStyleDeclaration, callback: (pr
                 const match = maskedText.match(regexp);
                 if (match && match[1]) {
                     const end = match.index! + match[0].length;
-                    const val = cleanText.substring(end - match[1].length, end).trim();
+                    const val = trimCSS(cleanText.substring(end - match[1].length, end));
                     iterate(prop, val);
                 }
             });
@@ -138,7 +138,7 @@ export function iterateCSSDeclarations(style: CSSStyleDeclaration, callback: (pr
     }
 
     forEach(style, (property) => {
-        const value = style.getPropertyValue(property).trim();
+        const value = trimCSS(style.getPropertyValue(property));
         if (!value) {
             return;
         }
@@ -172,7 +172,7 @@ function handleEmptyShorthand(shorthand: string, style: CSSStyleDeclaration, ite
             escapedSelector = escapedSelector.replaceAll(/::/g, '::?'); // ::before can be :before
             const {cleanText, maskedText} = getMaskedSource(sourceCSSText);
             const selectorRegex = new RegExp(`${escapedSelector}\\s*{`, 'g');
-            const valueRegex = new RegExp(`[^}]*[\\s;{]${shorthand}:\\s*([^;}]+)`, 'y');
+            const valueRegex = new RegExp(`[^}]*[ \\t\\n\\r\\f;{]${shorthand}:([^;}]+)`, 'y');
             while (selectorRegex.test(cleanText)) {
                 // Skip text inside strings
                 const blockStart = selectorRegex.lastIndex - 1;
@@ -180,7 +180,7 @@ function handleEmptyShorthand(shorthand: string, style: CSSStyleDeclaration, ite
                 const match = maskedText[blockStart] === '{' && valueRegex.exec(maskedText);
                 if (match) {
                     const end = valueRegex.lastIndex;
-                    iterate(shorthand, cleanText.substring(end - match[1].length, end).trim());
+                    iterate(shorthand, trimCSS(cleanText.substring(end - match[1].length, end)));
                     break;
                 }
             }

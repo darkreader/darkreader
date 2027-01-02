@@ -119,14 +119,16 @@ export function removeCSSComments(cssText: string): string {
 }
 
 export function joinCSSTokens(parts: string[]): string {
-    let result = '';
+    const result: string[] = [];
+    let textBefore = '';
     parts.forEach((part) => {
         if (part) {
-            const separator = result.endsWith('\\') ? '/**/' : getTokenSeparator(result.slice(-MAX_ESCAPE_LENGTH), part[0]);
-            result += separator + part;
+            const separator = textBefore.endsWith('\\') ? '/**/' : getTokenSeparator(textBefore, part[0]);
+            result.push(separator, part);
+            textBefore = (textBefore + separator + part.slice(-MAX_ESCAPE_LENGTH)).slice(-MAX_ESCAPE_LENGTH);
         }
     });
-    return result;
+    return result.join('');
 }
 
 const matchNothing = createCSSPartsMatcher(/(?!)/g);
@@ -140,20 +142,34 @@ export function maskCSSStrings(cssText: string): string {
         .replace(/\\[^\n\r\f]/g, '__');
 }
 
+const isCSSSpace = (char: string) => ' \t\n\r\f'.includes(char);
+
+export function trimCSS(text: string): string {
+    let start = 0;
+    let end = text.length;
+    while (start < end && isCSSSpace(text[start])) {
+        start++;
+    }
+    while (end > start && isCSSSpace(text[end - 1])) {
+        end--;
+    }
+    let slashCount = 0;
+    while (end - slashCount > start && text[end - slashCount - 1] === '\\') {
+        slashCount++;
+    }
+    if (slashCount % 2 === 1 && end < text.length) {
+        end++;
+    }
+    return text.substring(start, end);
+}
+
 export function splitCSS(cssText: string, separator: string): string[] {
     const maskedText = maskCSSStrings(cssText);
     const parts: string[] = [];
     let depth = 0;
     let start = 0;
-    const isSpace = (index: number) => ' \t\n\r\f'.includes(maskedText[index]);
     const addPart = (end: number) => {
-        while (start < end && isSpace(start)) {
-            start++;
-        }
-        while (end > start && isSpace(end - 1)) {
-            end--;
-        }
-        parts.push(cssText.substring(start, end));
+        parts.push(trimCSS(cssText.substring(start, end)));
     };
     for (let i = 0; i < maskedText.length; i++) {
         const char = maskedText[i];

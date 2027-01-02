@@ -1,7 +1,7 @@
 import type {Theme} from '../../definitions';
 import type {RGBA} from '../../utils/color';
 import {getRGBValues, parseColorWithCache} from '../../utils/color';
-import {joinCSSTokens, maskCSSStrings, removeCSSComments} from '../../utils/css-text/css-text';
+import {joinCSSTokens, maskCSSStrings, removeCSSComments, trimCSS} from '../../utils/css-text/css-text';
 import {getParenthesesRange, hasTooManyNestedBrackets} from '../../utils/text';
 
 import {iterateCSSRules, iterateCSSDeclarations} from './css-rules';
@@ -773,10 +773,10 @@ function getVariableNameAndFallback(match: string) {
     let name: string;
     let fallback: string;
     if (commaIndex >= 0) {
-        name = match.substring(4, commaIndex).trim();
-        fallback = match.substring(commaIndex + 1, match.length - 1).trim();
+        name = trimCSS(match.substring(4, commaIndex));
+        fallback = trimCSS(match.substring(commaIndex + 1, match.length - 1));
     } else {
-        name = match.substring(4, match.length - 1).trim();
+        name = trimCSS(match.substring(4, match.length - 1));
         fallback = '';
     }
     return {name, fallback};

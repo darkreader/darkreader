@@ -1,4 +1,4 @@
-import {createCSSMatcher} from '../../utils/css-text/css-text';
+import {createCSSMatcher, trimCSS} from '../../utils/css-text/css-text';
 
 import {isMediaRule, isStyleRule} from './css-rules';
 import type {StyleSource} from './style-scope';
@@ -15,22 +15,27 @@ export type MediaFilterSelectors = Map<string, FilterSelectorsCollection>;
 
 let sourceFilterSelectors = new WeakMap<StyleSource, MediaFilterSelectors>();
 
-const getSelectorSeparators = createCSSMatcher(/[,()[\]]/g);
+const getSelectorSeparators = createCSSMatcher(/[,()[\]{}]/g);
 
-function splitSelector(selector: string): string[] {
+const closingBrackets: Record<string, string> = {'(': ')', '[': ']', '{': '}'};
+
+export function splitSelector(selector: string): string[] {
     const parts: string[] = [];
+    const closing: string[] = [];
     let start = 0;
-    let depth = 0;
     getSelectorSeparators(selector).forEach(({text, offset}) => {
-        if (text === '(' || text === '[') {
-            depth++;
-        } else if (text === ')' || text === ']') {
-            depth--;
-        } else if (depth === 0) {
+        if (closingBrackets[text]) {
+            closing.push(closingBrackets[text]);
+        } else if (text === closing[closing.length - 1]) {
+            closing.pop();
+        } else if (text === ',' && closing.length === 0) {
             parts.push(selector.substring(start, offset));
             start = offset + 1;
         }
     });
+    if (closing.length > 0) {
+        return [];
+    }
     parts.push(selector.substring(start));
     return parts;
 }
@@ -48,7 +53,7 @@ function addToFilterSelectors(mediaFilterSelectors: MediaFilterSelectors, select
     const selectors = filterSelectors[type];
     let changed = false;
     splitSelector(selector).forEach((part) => {
-        const s = part.trim();
+        const s = trimCSS(part);
         if (!s || selectors.has(s)) {
             return;
         }
@@ -98,7 +103,7 @@ export function getFilterSelectors(
 }
 
 export function makeSelectorEmpty(selector: string) {
-    selector = selector.trim();
+    selector = trimCSS(selector);
     if (emptyPseudoClasses.some((pseudo) => selector.endsWith(pseudo))) {
         return selector;
     }

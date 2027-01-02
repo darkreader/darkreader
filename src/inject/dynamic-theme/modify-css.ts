@@ -1,7 +1,7 @@
 import type {Theme} from '../../definitions';
 import {parseColorWithCache, rgbToHSL, hslToString} from '../../utils/color';
 import type {RGBA} from '../../utils/color';
-import {maskCSSStrings, splitCSS} from '../../utils/css-text/css-text';
+import {joinCSSTokens, maskCSSStrings, splitCSS} from '../../utils/css-text/css-text';
 import type {ParsedGradient} from '../../utils/css-text/parse-gradient';
 import {parseGradient} from '../../utils/css-text/parse-gradient';
 import {clamp} from '../../utils/math';
@@ -746,11 +746,11 @@ export function getBgImageModifier(
             const results = modifiers.filter(Boolean).map((modify) => modify!(theme));
             if (results.some((r) => r instanceof Promise)) {
                 return Promise.all(results).then((asyncResults) => {
-                    return asyncResults.filter(Boolean).join('');
+                    return joinCSSTokens(asyncResults.filter((r) => r != null));
                 });
             }
             // Strip `, initial` suffix. This is some weird computed value by the browser
-            const combinedResult = results.join('');
+            const combinedResult = joinCSSTokens(results as string[]);
             if (combinedResult.endsWith(', initial')) {
                 return combinedResult.slice(0, -9);
             }

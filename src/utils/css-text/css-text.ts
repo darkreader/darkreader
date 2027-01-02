@@ -140,6 +140,36 @@ export function maskCSSStrings(cssText: string): string {
         .replace(/\\[^\n\r\f]/g, '__');
 }
 
+export function splitCSS(cssText: string, separator: string): string[] {
+    const maskedText = maskCSSStrings(cssText);
+    const parts: string[] = [];
+    let depth = 0;
+    let start = 0;
+    const isSpace = (index: number) => ' \t\n\r\f'.includes(maskedText[index]);
+    const addPart = (end: number) => {
+        while (start < end && isSpace(start)) {
+            start++;
+        }
+        while (end > start && isSpace(end - 1)) {
+            end--;
+        }
+        parts.push(cssText.substring(start, end));
+    };
+    for (let i = 0; i < maskedText.length; i++) {
+        const char = maskedText[i];
+        if (char === '(' || char === '[' || char === '{') {
+            depth++;
+        } else if (char === ')' || char === ']' || char === '}') {
+            depth--;
+        } else if (char === separator && depth === 0) {
+            addPart(i);
+            start = i + 1;
+        }
+    }
+    addPart(maskedText.length);
+    return parts;
+}
+
 export function getCSSAtRuleRange(maskedText: string, start: number): {end: number; hasBlock: boolean} {
     const closing: string[] = [];
     const tokenRegex = /[;{}()[\]]/g;

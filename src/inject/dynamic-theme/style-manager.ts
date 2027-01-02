@@ -762,7 +762,7 @@ async function loadTextUnchecked(url: string, isLoaded: boolean) {
 const MAX_CSS_IMPORT_DEPTH = 32;
 
 // Browsers ignore imports placed after other rules or inside of them
-const beforeImportRegex = /^(?:\s|<!--|-->|@charset\s+"[^"]*"\s*;|@layer\s[^;{}]*;)*$/i;
+const beforeImportRegex = /^(?:[ \t\n\r\f]|<!--|-->|@charset\s+"[^"]*"\s*;|@layer[ \t\n\r\f](?:\\[^\n\r\f]|[^;{}()[\]"'\\])*;)*$/i;
 
 async function replaceCSSImports(
     cssText: string,
@@ -781,15 +781,13 @@ async function replaceCSSImports(
 
     const importMatches = getCSSImports(cssText);
     let prev: {text: string; offset: number} | null = null;
-    let shouldIgnoreImports = false;
     let diff = 0;
     for (const match of importMatches) {
         let importedCSS: string;
         const prevImportEnd = prev ? (prev.offset + prev.text.length) : 0;
-        shouldIgnoreImports ||= !beforeImportRegex.test(cssText.substring(prevImportEnd + diff, match.offset + diff));
-        if (shouldIgnoreImports || match.text.endsWith('}')) {
-            shouldIgnoreImports = true;
-            importedCSS = '';
+        const textBefore = cssText.substring(prevImportEnd + diff, match.offset + diff);
+        if (!beforeImportRegex.test(textBefore) || match.text.endsWith('}')) {
+            break;
         } else {
             const importURL = getCSSImportURL(match.text);
             const absoluteURL = getAbsoluteURL(basePath, importURL);

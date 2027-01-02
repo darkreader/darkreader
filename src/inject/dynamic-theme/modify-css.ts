@@ -1,6 +1,7 @@
 import type {Theme} from '../../definitions';
 import {parseColorWithCache, rgbToHSL, hslToString} from '../../utils/color';
 import type {RGBA} from '../../utils/color';
+import {maskCSSStrings, splitCSS} from '../../utils/css-text/css-text';
 import type {ParsedGradient} from '../../utils/css-text/parse-gradient';
 import {parseGradient} from '../../utils/css-text/parse-gradient';
 import {clamp} from '../../utils/math';
@@ -538,21 +539,22 @@ export function getBgImageModifier(
         const getGradientModifier = (gradient: ParsedGradient) => {
             const {typeGradient, match, hasComma} = gradient;
 
-            const partsRegex = /([^\(\),]+(\([^\(\)]*(\([^\(\)]*\)*[^\(\)]*)?\))?([^\(\), ]|( (?!calc)))*),?/g;
             const colorStopRegex = /^(from|color-stop|to)\(([^\(\)]*?,\s*)?(.*?)\)$/;
 
-            const parts = getMatches(partsRegex, match, 1).map((part) => {
-                part = part.trim();
+            const parts = splitCSS(match, ',').map((part) => {
+                if (maskCSSStrings(part) !== part) {
+                    return () => part;
+                }
 
                 let rgb = parseColorWithCache(part);
                 if (rgb) {
                     return (theme: Theme) => modifyGradientColor(rgb!, theme);
                 }
 
-                const space = part.lastIndexOf(' ');
-                rgb = parseColorWithCache(part.substring(0, space));
+                const [color] = splitCSS(part, ' ');
+                rgb = parseColorWithCache(color);
                 if (rgb) {
-                    return (theme: Theme) => `${modifyGradientColor(rgb!, theme)} ${part.substring(space + 1)}`;
+                    return (theme: Theme) => `${modifyGradientColor(rgb!, theme)}${part.substring(color.length)}`;
                 }
 
                 const colorStopMatch = part.match(colorStopRegex);

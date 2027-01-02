@@ -3,7 +3,8 @@ import {forEach, find, filter} from '../../utils/array';
 import {isFirefox} from '../../utils/platform';
 
 import {iterateCSSRules} from './css-rules';
-import {defineSheetScope} from './style-scope';
+import {checkImageSelectors} from './modify-css';
+import {addAdoptedSheetRoot, removeAdoptedSheetRoot} from './style-scope';
 import {createStyleSheetModifier} from './stylesheet-modifier';
 
 let canUseSheetProxy = false;
@@ -56,7 +57,6 @@ export function createAdoptedStyleSheetOverride(node: Document | ShadowRoot): Ad
             if (!overrides.has(sheet) && !isDarkReaderSheet(sheet)) {
                 iterator(sheet);
             }
-            defineSheetScope(sheet, node);
         });
     }
 
@@ -95,6 +95,7 @@ export function createAdoptedStyleSheetOverride(node: Document | ShadowRoot): Ad
         cleaners.splice(0);
         cancelAsyncOperations = true;
         clear();
+        forEach(getAdoptedSheets(node), (sheet) => removeAdoptedSheetRoot(sheet, node));
         if (frameId) {
             cancelAnimationFrame(frameId);
             frameId = null;
@@ -132,6 +133,7 @@ export function createAdoptedStyleSheetOverride(node: Document | ShadowRoot): Ad
             }
 
             sourceSheets.add(sheet);
+            addAdoptedSheetRoot(sheet, node);
             const readyOverride = overridesBySource.get(sheet);
             if (readyOverride) {
                 rulesChangeKey = getRulesChangeKey();
@@ -166,6 +168,7 @@ export function createAdoptedStyleSheetOverride(node: Document | ShadowRoot): Ad
         }
 
         rulesChangeKey = getRulesChangeKey();
+        checkImageSelectors(node);
     }
 
     let callbackRequested = false;

@@ -50,6 +50,21 @@ export function iterateCSSRules(
     });
 }
 
+const replaceNestingSelectors = createCSSReplacer(/&/g);
+
+export function getFullSelector(rule: CSSStyleRule): string {
+    const {selectorText} = rule;
+    let parent = rule.parentRule;
+    while (parent && !isStyleRule(parent)) {
+        parent = parent.parentRule;
+    }
+    if (!selectorText || !parent) {
+        return selectorText;
+    }
+    const parentSelector = `:is(${getFullSelector(parent as CSSStyleRule)})`;
+    return replaceNestingSelectors(selectorText, () => parentSelector);
+}
+
 export const ignoredMedia = [
     'aural',
     'braille',

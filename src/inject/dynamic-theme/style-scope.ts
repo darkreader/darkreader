@@ -1,9 +1,5 @@
 const sheetsScopes = new WeakMap<CSSStyleSheet, Document | ShadowRoot>();
 
-export function defineSheetScope(sheet: CSSStyleSheet, node: Document | ShadowRoot): void {
-    sheetsScopes.set(sheet, node);
-}
-
 export function getSheetScope(sheet: CSSStyleSheet): Document | ShadowRoot | null {
     if (!sheet.ownerNode) {
         return null;
@@ -14,7 +10,7 @@ export function getSheetScope(sheet: CSSStyleSheet): Document | ShadowRoot | nul
     let node: Node | null = sheet.ownerNode;
     while (node) {
         if (node instanceof ShadowRoot || node instanceof Document) {
-            defineSheetScope(sheet, node);
+            sheetsScopes.set(sheet, node);
             return node;
         }
         node = node.parentNode;
@@ -28,6 +24,29 @@ const copiedSheetsOwners = new WeakMap<CSSStyleSheet, Node>();
 
 export function defineCopiedSheetOwner(sheet: CSSStyleSheet, owner: Node): void {
     copiedSheetsOwners.set(sheet, owner);
+}
+
+const adoptedSheetsRoots = new WeakMap<CSSStyleSheet, Set<Document | ShadowRoot>>();
+
+export function addAdoptedSheetRoot(sheet: CSSStyleSheet, root: Document | ShadowRoot): void {
+    let roots = adoptedSheetsRoots.get(sheet);
+    if (!roots) {
+        roots = new Set();
+        adoptedSheetsRoots.set(sheet, roots);
+    }
+    roots.add(root);
+}
+
+export function removeAdoptedSheetRoot(sheet: CSSStyleSheet, root: Document | ShadowRoot): void {
+    adoptedSheetsRoots.get(sheet)?.delete(root);
+}
+
+export function getRuleRoots(rule: CSSRule): Set<Document | ShadowRoot> {
+    const source = getRuleSource(rule);
+    if (source instanceof Document || source instanceof ShadowRoot) {
+        return new Set([source]);
+    }
+    return (source && adoptedSheetsRoots.get(source)) ?? new Set();
 }
 
 export function getRuleSource(rule: CSSRule): StyleSource | null {

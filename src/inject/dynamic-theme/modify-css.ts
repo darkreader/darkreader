@@ -10,13 +10,13 @@ import {canOpenFromStyle, getAbsoluteURL} from '../../utils/url';
 import {readImageDetailsCache, writeImageDetailsCache} from '../cache';
 import {logWarn, logInfo} from '../utils/log';
 
-import {getCSSURLValue, matchCSSURLs, getCSSBaseBath, getRuleMediaText, escapeCSSURLValue} from './css-rules';
+import {getCSSURLValue, matchCSSURLs, getCSSBaseBath, getRuleMediaText, escapeCSSURLValue, getFullSelector} from './css-rules';
 import type {ImageDetails} from './image';
 import {getImageDetails, getFilteredImageURL, getSolidColorImageURL, cleanImageProcessingCache, requestBlobURLCheck, isBlobURLCheckResultReady, tryConvertDataURLToBlobURL} from './image';
 import {canPropertyLoadImage, validateImages, hasSubstitution} from './image-validation';
 import {modifyBackgroundColor, modifyBorderColor, modifyForegroundColor, modifyGradientColor, modifyShadowColor, clearColorModificationCache} from './modify-colors';
 import {checkImageAllowed, isImageBlocked} from './network';
-import {getRuleSource, getSheetScope} from './style-scope';
+import {getRuleRoots, getRuleSource} from './style-scope';
 import type {StyleSource} from './style-scope';
 import type {CSSVariableModifier, VariablesStore} from './variables';
 
@@ -387,17 +387,43 @@ interface BgImageMatches {
     hasComma?: boolean;
 }
 
-const imageSelectorQueue = new Map<string, Array<() => void>>();
+interface ImageSelectorAwaiter {
+    rule: CSSStyleRule;
+    resolve: () => void;
+}
+
+const imageSelectorQueue = new Map<string, ImageSelectorAwaiter[]>();
 const imageSelectorNodeQueue = new Set<Element>();
 let imageSelectorQueueFrameId: number | null = null;
 let classObserver: MutationObserver | null = null;
 
+function hasMatchingElement(node: Element | Document | ShadowRoot, selector: string): boolean {
+    try {
+        return Boolean(node.querySelector(selector)) || (node instanceof Element && node.matches(selector));
+    } catch (err) {
+        logWarn(`Unable to check selector ${selector}`, err);
+        return false;
+    }
+}
+
 export function checkImageSelectors(node: Element | Document | ShadowRoot): void {
-    for (const [selector, callbacks] of imageSelectorQueue) {
-        if (node.querySelector(selector) || (node instanceof Element && node.matches(selector))) {
-            imageSelectorQueue.delete(selector);
-            callbacks.forEach((cb) => cb());
+    const root = node.getRootNode() as Document | ShadowRoot;
+    for (const [selector, awaiters] of imageSelectorQueue) {
+        if (!hasMatchingElement(node, selector)) {
+            continue;
         }
+        const matching: ImageSelectorAwaiter[] = [];
+        const remaining: ImageSelectorAwaiter[] = [];
+        awaiters.forEach((awaiter) => {
+            const isSameScope = getRuleRoots(awaiter.rule).has(root);
+            (isSameScope ? matching : remaining).push(awaiter);
+        });
+        if (remaining.length > 0) {
+            imageSelectorQueue.set(selector, remaining);
+        } else {
+            imageSelectorQueue.delete(selector);
+        }
+        matching.forEach(({resolve}) => resolve());
     }
     if (imageSelectorQueue.size === 0) {
         classObserver?.disconnect();
@@ -437,17 +463,21 @@ function canRuleOpenURL(rule: CSSStyleRule, url: string): boolean {
 }
 
 async function waitForMatchingElement(rule: CSSStyleRule): Promise<void> {
-    const {parentStyleSheet} = rule;
-    const scope = (parentStyleSheet && getSheetScope(parentStyleSheet)) ?? document;
-    const selector = rule.selectorText?.replaceAll('::before', '').replaceAll('::after', '');
-    if (!selector || scope.querySelector(selector)) {
+    const selector = getFullSelector(rule)?.replaceAll('::before', '').replaceAll('::after', '');
+    if (!selector) {
         return;
     }
+    for (const root of getRuleRoots(rule)) {
+        if (hasMatchingElement(root, selector)) {
+            return;
+        }
+    }
     await new Promise<void>((resolve) => {
+        const awaiter = {rule, resolve};
         if (imageSelectorQueue.has(selector)) {
-            imageSelectorQueue.get(selector)!.push(resolve);
+            imageSelectorQueue.get(selector)!.push(awaiter);
         } else {
-            imageSelectorQueue.set(selector, [resolve]);
+            imageSelectorQueue.set(selector, [awaiter]);
         }
     });
 }

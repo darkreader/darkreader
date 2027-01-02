@@ -397,6 +397,7 @@ const imageSelectorQueue = new Map<string, ImageSelectorAwaiter[]>();
 const imageSelectorNodeQueue = new Set<Element>();
 let imageSelectorQueueFrameId: number | null = null;
 let classObserver: MutationObserver | null = null;
+const observedAttributes = new Set(['class']);
 
 function hasMatchingElement(node: Element | Document | ShadowRoot, selector: string): boolean {
     try {
@@ -426,6 +427,10 @@ export function checkImageSelectors(node: Element | Document | ShadowRoot): void
         }
         matching.forEach(({resolve}) => resolve());
     }
+    watchForSelectorChanges();
+}
+
+function watchForSelectorChanges(): void {
     if (imageSelectorQueue.size === 0) {
         classObserver?.disconnect();
         classObserver = null;
@@ -446,7 +451,23 @@ export function checkImageSelectors(node: Element | Document | ShadowRoot): void
                 }
             });
         });
-        classObserver.observe(document.documentElement, {attributes: true, attributeFilter: ['class'], subtree: true});
+        observeSelectorAttributes();
+    }
+}
+
+function observeSelectorAttributes() {
+    classObserver?.observe(document.documentElement, {attributes: true, attributeFilter: [...observedAttributes], subtree: true});
+}
+
+function addSelectorAttributes(selector: string) {
+    const prevCount = observedAttributes.size;
+    for (const [, attribute] of maskCSSStrings(selector).matchAll(/\[\s*([\w\-]+)/g)) {
+        if (attribute !== 'style') {
+            observedAttributes.add(attribute);
+        }
+    }
+    if (observedAttributes.size > prevCount) {
+        observeSelectorAttributes();
     }
 }
 
@@ -463,8 +484,8 @@ function canRuleOpenURL(rule: CSSStyleRule, url: string): boolean {
     return canOpenFromStyle(url, rule.parentStyleSheet?.href || location.href);
 }
 
-async function waitForMatchingElement(rule: CSSStyleRule): Promise<void> {
-    const selector = getFullSelector(rule)?.replaceAll('::before', '').replaceAll('::after', '');
+export async function waitForMatchingElement(rule: CSSStyleRule, ruleSelector = getFullSelector(rule)): Promise<void> {
+    const selector = ruleSelector?.replaceAll('::before', '').replaceAll('::after', '');
     if (!selector) {
         return;
     }
@@ -480,6 +501,8 @@ async function waitForMatchingElement(rule: CSSStyleRule): Promise<void> {
         } else {
             imageSelectorQueue.set(selector, [awaiter]);
         }
+        addSelectorAttributes(selector);
+        watchForSelectorChanges();
     });
 }
 
@@ -518,6 +541,7 @@ export function getBgImageModifier(
     ignoreImageSelectors: string[],
     isCancelled: () => boolean,
     pushFilter: ((type: FilterType) => void) | null = null,
+    waitForUsage: (() => Promise<void>) | null = null,
 ): string | CSSValueModifier | null {
     try {
         if (shouldIgnoreImage(rule.selectorText, ignoreImageSelectors)) {
@@ -593,6 +617,9 @@ export function getBgImageModifier(
                 }
 
                 await waitForMatchingElement(rule);
+                if (waitForUsage && !url.startsWith('data:')) {
+                    await waitForUsage();
+                }
 
                 let imageDetails: ImageDetails | null = null;
                 if (imageDetailsCache.has(url)) {
@@ -856,4 +883,6 @@ export function cleanModificationCache(): void {
     imageSelectorQueue.clear();
     classObserver?.disconnect();
     classObserver = null;
+    observedAttributes.clear();
+    observedAttributes.add('class');
 }

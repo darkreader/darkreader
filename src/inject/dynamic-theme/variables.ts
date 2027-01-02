@@ -4,9 +4,9 @@ import {getRGBValues, parseColorWithCache} from '../../utils/color';
 import {joinCSSTokens, maskCSSStrings, removeCSSComments, trimCSS} from '../../utils/css-text/css-text';
 import {getParenthesesRange, hasTooManyNestedBrackets} from '../../utils/text';
 
-import {iterateCSSRules, iterateCSSDeclarations} from './css-rules';
+import {getFullSelector, iterateCSSRules, iterateCSSDeclarations} from './css-rules';
 import {modifyBackgroundColor, modifyBorderColor, modifyForegroundColor} from './modify-colors';
-import {getBgImageModifier, getShadowModifierWithInfo, isFilterCompatibleProp} from './modify-css';
+import {getBgImageModifier, getShadowModifierWithInfo, isFilterCompatibleProp, waitForMatchingElement} from './modify-css';
 import type {CSSValueModifier, FilterType} from './modify-css';
 import {getRuleSource} from './style-scope';
 import type {StyleSource} from './style-scope';
@@ -29,6 +29,9 @@ const VAR_TYPE_TEXT_COLOR = 1 << 1;
 const VAR_TYPE_BORDER_COLOR = 1 << 2;
 const VAR_TYPE_BG_IMG = 1 << 3;
 
+const statePseudoClass = ':(?:hover|active|focus|focus-within|focus-visible|checked|indeterminate|disabled|enabled|open|target|valid|invalid|placeholder-shown)(?![\\w\\-(])';
+const changeableStateRegex = new RegExp(`:not\\(${statePseudoClass}\\)|${statePseudoClass}|::[\\w\\-]+(?:\\([^()]*\\))?`, 'g');
+
 const shouldSetDefaultColor = !location.hostname.startsWith('www.ebay.') && !location.hostname.includes('.ebay.');
 
 export class VariablesStore {
@@ -48,6 +51,10 @@ export class VariablesStore {
     private varFilterTypes = new WeakMap<StyleSource, Map<string, Set<FilterType>>>();
     private filterVarDependants = new WeakMap<StyleSource, Map<string, {selector: string; sourceValue: string}>>();
     private hasVarFilterTypes = false;
+    private usedImageVars = new Set<string>();
+    private imageVarDependants = new Map<string, CSSStyleRule[]>();
+    private isImageVarWatchRequested = false;
+    private imageVarAwaiters = new Map<string, Array<() => void>>();
     private onVarFilterChange: (() => void) | null = null;
     private varsChanged = false;
     private onRootVariableDefined: () => void;
@@ -69,6 +76,9 @@ export class VariablesStore {
         this.varFilterTypes = new WeakMap();
         this.filterVarDependants = new WeakMap();
         this.hasVarFilterTypes = false;
+        this.usedImageVars.clear();
+        this.imageVarAwaiters.clear();
+        this.imageVarDependants.clear();
     }
 
     private isVarType(varName: string, typeNum: number) {
@@ -209,6 +219,7 @@ export class VariablesStore {
                         ignoredImgSelectors,
                         isCancelled,
                         pushFilter,
+                        () => this.waitForImageVarUsage(varName),
                     );
                     modifiedValue = typeof bgModifier === 'function' ? bgModifier(theme) : bgModifier!;
                     declarations.push({
@@ -248,6 +259,63 @@ export class VariablesStore {
         };
     }
 
+    private addImageVarDependant(sourceValue: string, rule?: CSSStyleRule) {
+        this.iterateVarDeps(sourceValue, (v) => {
+            if (this.usedImageVars.has(v)) {
+                return;
+            }
+            if (!rule?.selectorText || getFullSelector(rule).includes(':host')) {
+                this.setImageVarUsed(v);
+                return;
+            }
+            const rules = this.imageVarDependants.get(v) ?? [];
+            rules.push(rule);
+            this.imageVarDependants.set(v, rules);
+            this.watchImageVarDependants();
+        });
+    }
+
+    private watchImageVarDependants() {
+        if (this.isImageVarWatchRequested || this.imageVarAwaiters.size === 0) {
+            return;
+        }
+        this.isImageVarWatchRequested = true;
+        queueMicrotask(() => {
+            this.isImageVarWatchRequested = false;
+            this.imageVarDependants.forEach((rules, varName) => {
+                if (!this.findVarRef(varName, (ref) => this.imageVarAwaiters.has(ref))) {
+                    return;
+                }
+                this.imageVarDependants.delete(varName);
+                rules.forEach(async (rule) => {
+                    const selector = getFullSelector(rule).replace(changeableStateRegex, ':is(*)');
+                    await waitForMatchingElement(rule, selector);
+                    this.setImageVarUsed(varName);
+                });
+            });
+        });
+    }
+
+    private setImageVarUsed(varName: string) {
+        this.iterateVarRefs(varName, (ref) => {
+            this.usedImageVars.add(ref);
+            this.imageVarAwaiters.get(ref)?.forEach((resolve) => resolve());
+            this.imageVarAwaiters.delete(ref);
+        });
+    }
+
+    private async waitForImageVarUsage(varName: string) {
+        if (this.usedImageVars.has(varName)) {
+            return;
+        }
+        await new Promise<void>((resolve) => {
+            const awaiters = this.imageVarAwaiters.get(varName) ?? [];
+            awaiters.push(resolve);
+            this.imageVarAwaiters.set(varName, awaiters);
+            this.watchImageVarDependants();
+        });
+    }
+
     private modifyColorVariable(
         sourceValue: string,
         typeNum: number,
@@ -273,8 +341,11 @@ export class VariablesStore {
     }
 
     getModifierForVarDependant(property: string, sourceValue: string, rule?: CSSStyleRule): CSSValueModifier | null {
-        if (rule && rule.selectorText && isFilterCompatibleProp(property)) {
-            this.addFilterVarDependant(sourceValue, rule);
+        if (isFilterCompatibleProp(property)) {
+            this.addImageVarDependant(sourceValue, rule);
+            if (rule?.selectorText) {
+                this.addFilterVarDependant(sourceValue, rule);
+            }
         }
         const isConstructedColor = sourceValue.match(/^\s*(rgb|hsl)a?\(/);
         const isSimpleConstructedColor = sourceValue.match(/^rgba?\(var\(--[\-_A-Za-z0-9]+\)(?:\s*(?:(?:,\/?|\/)\s*)?0?\.\d+)?\)$/);
@@ -594,6 +665,10 @@ export class VariablesStore {
                 if (!refs.has(ref)) {
                     refs.add(ref);
                     this.varsChanged = true;
+                    if (this.usedImageVars.has(property)) {
+                        this.setImageVarUsed(ref);
+                    }
+                    this.watchImageVarDependants();
                 }
             });
         } else if (property === 'background-color' || property === 'box-shadow') {

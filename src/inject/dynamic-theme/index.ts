@@ -669,6 +669,7 @@ function watchForUpdates() {
         createShadowStaticStyleOverrides(shadowRoot);
         handleAdoptedStyleSheets(shadowRoot);
     });
+    variablesStore.matchVariablesAndDependents();
 
     watchForInlineStyles((element) => {
         overrideInlineStyle(element, theme!, ignoredInlineSelectors, ignoredImageAnalysisSelectors);

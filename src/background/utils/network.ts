@@ -215,21 +215,22 @@ export interface FetchRequestParameters {
     topOrigin?: string;
     forceCache?: boolean;
     originLoadable?: boolean;
+    hasServiceWorker?: boolean;
     cachedOnly?: boolean;
 }
 
 const imageDataURLRegex = /^data:(image\/|(application|binary)\/octet-stream)/i;
 
-async function loadImage(url: string, pageOrigin?: string, forceCache?: boolean, originLoadable?: boolean): Promise<string> {
-    const dataURL = await loadAsDataURL(url, undefined, undefined, forceCache, originLoadable, pageOrigin);
+async function loadImage(url: string, pageOrigin?: string, forceCache?: boolean, originLoadable?: boolean, hasServiceWorker?: boolean): Promise<string> {
+    const dataURL = await loadAsDataURL(url, undefined, undefined, forceCache, originLoadable, pageOrigin, hasServiceWorker);
     if (!imageDataURLRegex.test(dataURL)) {
         throw new Error(`Mime type mismatch when loading ${url}`);
     }
     return dataURL;
 }
 
-async function loadCSS(url: string, pageOrigin?: string, forceCache?: boolean, originLoadable?: boolean): Promise<string> {
-    return await loadAsText(url, 'text/css', undefined, forceCache, originLoadable, true, pageOrigin);
+async function loadCSS(url: string, pageOrigin?: string, forceCache?: boolean, originLoadable?: boolean, hasServiceWorker?: boolean): Promise<string> {
+    return await loadAsText(url, 'text/css', undefined, forceCache, originLoadable, true, pageOrigin, hasServiceWorker);
 }
 
 export function createFileLoader(): FileLoader {
@@ -249,7 +250,7 @@ export function createFileLoader(): FileLoader {
     };
 
     async function get(options: FetchRequestParameters): Promise<FileLoaderResponse> {
-        const {url, responseType, origin, topOrigin, forceCache, originLoadable, cachedOnly} = options;
+        const {url, responseType, origin, topOrigin, forceCache, originLoadable, hasServiceWorker, cachedOnly} = options;
         try {
             if (isRestrictedURL(new URL(url))) {
                 return {error: new Error(`Loading ${url} is not allowed`)};
@@ -261,7 +262,7 @@ export function createFileLoader(): FileLoader {
         const load = loaders[responseType];
         const limiter = limiters[responseType];
         const cached = forceCache !== false;
-        const key = `${cached ? 'c' : 'n'} ${topOrigin ?? ''} ${origin ?? ''} ${url}`;
+        const key = `${cached ? 'c' : 'n'} ${hasServiceWorker ? 'sw' : ''} ${topOrigin ?? ''} ${origin ?? ''} ${url}`;
         if (cache.has(key)) {
             const data = cache.get(key)!;
             return {data};
@@ -281,7 +282,7 @@ export function createFileLoader(): FileLoader {
         }
 
         try {
-            const data = await load(url, origin ?? 'null', forceCache, originLoadable);
+            const data = await load(url, origin ?? 'null', forceCache, originLoadable, hasServiceWorker);
             if (cached) {
                 cache.set(key, data);
             }

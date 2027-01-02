@@ -291,12 +291,20 @@ export function checkCSSLoading(url: string): Promise<CSSCheckResult> {
     return check;
 }
 
+function hasServiceWorker(): boolean {
+    try {
+        return Boolean(navigator.serviceWorker?.controller);
+    } catch (err) {
+        return true;
+    }
+}
+
 function sendFetchMessage(request: FetchRequest, originLoadable: boolean): Promise<string> {
     return new Promise<string>((resolve, reject) => {
         const id = generateUID();
         resolvers.set(id, resolve);
         rejectors.set(id, reject);
-        const data = {...request, originLoadable};
+        const data = {...request, originLoadable, hasServiceWorker: hasServiceWorker()};
         chrome.runtime.sendMessage<MessageCStoBG>({type: MessageTypeCStoBG.FETCH, data, id});
     });
 }
@@ -370,13 +378,6 @@ export async function bgFetch(request: FetchRequest): Promise<string> {
             throw new Error(`Too many failed requests for ${request.origin}`);
         }
         if (!originLoadable) {
-            const hasServiceWorker = () => {
-                try {
-                    return Boolean(navigator.serviceWorker?.controller);
-                } catch (err) {
-                    return true;
-                }
-            };
             if (hasServiceWorker()) {
                 return await fetchContent(request);
             }
@@ -390,9 +391,9 @@ export async function bgFetch(request: FetchRequest): Promise<string> {
         }
         try {
             if (request.responseType === 'data-url') {
-                return await loadAsDataURL(request.url, request.mimeType, request.origin, forceCache, originLoadable);
+                return await loadAsDataURL(request.url, request.mimeType, request.origin, forceCache, originLoadable, undefined, hasServiceWorker());
             }
-            return await loadAsText(request.url, request.mimeType, request.origin, forceCache, originLoadable);
+            return await loadAsText(request.url, request.mimeType, request.origin, forceCache, originLoadable, undefined, undefined, hasServiceWorker());
         } catch (err) {
             countRequestFailure(request.origin, forceCache);
             throw err;

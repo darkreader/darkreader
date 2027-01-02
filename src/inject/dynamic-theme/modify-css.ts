@@ -677,7 +677,8 @@ export function getBgImageModifier(
             } else if (isLight && !isTransparent && theme.mode === 1) {
                 if (solidColor) {
                     logInfo(`Replacing image with a solid color ${logSrc}`);
-                    const darkColor = modifyBackgroundColor(solidColor, theme, false);
+                    const sourceColor = canFilterImage(imageDetails.src) ? solidColor : {r: 255, g: 255, b: 255, a: 1};
+                    const darkColor = modifyBackgroundColor(sourceColor, theme, false);
                     const solid = getSolidColorImageURL(imageDetails, darkColor);
                     result = `url("${solid}")`;
                 } else if (canFilterImage(imageDetails.src)) {

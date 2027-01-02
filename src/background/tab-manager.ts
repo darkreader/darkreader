@@ -274,8 +274,9 @@ export default class TabManager {
                     const topOrigin = getURLOrigin(sender.tab?.url);
                     const originLoadable = message.data.originLoadable === true;
                     const forceCache = sender.tab ? !sender.tab.incognito : false;
+                    const hasServiceWorker = message.data.hasServiceWorker === true;
                     const cachedOnly = message.data.cachedOnly === true;
-                    const params = {url, responseType, origin, topOrigin, forceCache, originLoadable, cachedOnly};
+                    const params = {url, responseType, origin, topOrigin, forceCache, originLoadable, hasServiceWorker, cachedOnly};
                     if (!TabManager.fileLoader) {
                         TabManager.fileLoader = createFileLoader();
                     }

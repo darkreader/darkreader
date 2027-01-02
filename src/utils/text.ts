@@ -128,17 +128,18 @@ export function getOpenCloseRange(
 }
 
 const MAX_BRACKETS_DEPTH = 50;
+const closingBrackets: Record<string, string> = {'(': ')', '[': ']', '{': '}'};
 
 export function hasTooManyNestedBrackets(input: string): boolean {
-    let depth = 0;
+    const closing: string[] = [];
     for (const char of input) {
-        if (char === '(' || char === '[' || char === '{') {
-            depth++;
-            if (depth > MAX_BRACKETS_DEPTH) {
+        if (closingBrackets[char]) {
+            closing.push(closingBrackets[char]);
+            if (closing.length > MAX_BRACKETS_DEPTH) {
                 return true;
             }
-        } else if (char === ')' || char === ']' || char === '}') {
-            depth--;
+        } else if (char === closing[closing.length - 1]) {
+            closing.pop();
         }
     }
     return false;

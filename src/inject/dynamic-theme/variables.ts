@@ -966,6 +966,7 @@ function insertVarValues(source: string, varValues: Map<string, string>, stack =
         return null;
     }
     let containsUnresolvedVar = false;
+    let insertedLength = 0;
     const matchReplacer = (match: string) => {
         const {name, fallback} = getVariableNameAndFallback(match);
         const varValue = varValues.get(name);
@@ -991,6 +992,11 @@ function insertVarValues(source: string, varValues: Map<string, string>, stack =
             }
         }
         if (!inserted) {
+            containsUnresolvedVar = true;
+            return null;
+        }
+        insertedLength += inserted.length;
+        if (insertedLength > MAX_VARIABLE_SUBSTITUTIONS) {
             containsUnresolvedVar = true;
             return null;
         }

@@ -19,8 +19,13 @@ export interface HSLA {
 const hslaParseCache = new Map<string, HSLA>();
 const rgbaParseCache = new Map<string, RGBA | null>();
 
+const MAX_COLOR_LENGTH = 1024;
+
 export function parseColorWithCache($color: string): RGBA | null {
     $color = $color.trim();
+    if ($color.length > MAX_COLOR_LENGTH) {
+        return null;
+    }
     const key = $color;
     if (rgbaParseCache.has(key)) {
         return rgbaParseCache.get(key)!;

@@ -1,3 +1,5 @@
+import {closingBrackets} from '../text';
+
 const newLine = '\\r\\n|[\\n\\r\\f]';
 const whitespace = '[ \\t\\n\\r\\f]';
 
@@ -97,11 +99,11 @@ export function createCSSReplacer(regex: RegExp): (cssText: string, replacer: (m
 }
 
 const matchCSSComments = createCSSMatcher(new RegExp(`(?:${comment})+`, 'g'));
-const tokenStartRegex = /[\w\-*(\\]|[\u0080-\uffff]/;
-const tokenEndRegex = /(?:[\w\-#@\/\\]|[\u0080-\uffff]|\\[\s\S])$/;
+const tokenStartRegex = /[\w\-*(\\]|[\u0080-\uffff]|\0/;
+const tokenEndRegex = /(?:[\w\-#@\/\\]|[\u0080-\uffff]|\0|\\[\s\S]|\\[0-9a-f]{1,6}(?:\r\n|\s))$/i;
 const hexEscapeEndRegex = /\\[0-9a-f]{1,6}$/i;
 const commentTagPartRegex = /^(?:<!|!-|->)$/;
-const MAX_ESCAPE_LENGTH = 7;
+const MAX_ESCAPE_LENGTH = 9;
 
 function getTokenSeparator(textBefore: string, charAfter: string): string {
     const shouldSeparate = (
@@ -208,6 +210,47 @@ export function getCSSAtRuleRange(maskedText: string, start: number): {end: numb
         }
     }
     return {end: maskedText.length, hasBlock};
+}
+
+const closedStringRegex = new RegExp(`^(?:${cssStringRegex.source})$`);
+const closedURLRegex = /^[^)\\]*(?:\\[\s\S][^)\\]*)*\)$/;
+
+export function closeCSS(cssText: string): string {
+    const trailingSlashes = cssText.match(/\\*$/)![0].length;
+    let text = trailingSlashes % 2 === 1 ? cssText.slice(0, -1) : cssText;
+
+    const lastPart = matchNothing(text).pop();
+    if (lastPart && lastPart.offset + lastPart.text.length === text.length) {
+        const quote = lastPart.text[0];
+        const isString = quote === '"' || quote === '\'';
+        if (isString && !closedStringRegex.test(lastPart.text)) {
+            text += quote;
+        } else if (!isString && !closedURLRegex.test(lastPart.text)) {
+            text += ')';
+        }
+    }
+
+    const maskedText = maskCSSStrings(text);
+    const closing: string[] = [];
+    let lastRuleEnd = 0;
+    for (let i = 0; i < maskedText.length; i++) {
+        const char = maskedText[i];
+        if (closingBrackets[char]) {
+            closing.push(closingBrackets[char]);
+        } else if (char === closing[closing.length - 1]) {
+            closing.pop();
+            if (char === '}' && closing.length === 0) {
+                lastRuleEnd = i + 1;
+            }
+        }
+    }
+    const isInsideBlock = closing[0] === '}';
+    text += closing.reverse().join('');
+
+    if (!isInsideBlock && trimCSS(maskedText.substring(lastRuleEnd))) {
+        text += '{}';
+    }
+    return text;
 }
 
 const escapeRegex = new RegExp(`\\\\(?:([0-9a-f]{1,6})(?:\\r\\n|${whitespace})?|(${newLine})|([\\s\\S]))`, 'gi');

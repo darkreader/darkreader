@@ -1,4 +1,5 @@
 import {createCSSMatcher, trimCSS} from '../../utils/css-text/css-text';
+import {closingBrackets} from '../../utils/text';
 
 import {isMediaRule, isStyleRule} from './css-rules';
 import type {StyleSource} from './style-scope';
@@ -16,8 +17,6 @@ export type MediaFilterSelectors = Map<string, FilterSelectorsCollection>;
 let sourceFilterSelectors = new WeakMap<StyleSource, MediaFilterSelectors>();
 
 const getSelectorSeparators = createCSSMatcher(/[,()[\]{}]/g);
-
-const closingBrackets: Record<string, string> = {'(': ')', '[': ']', '{': '}'};
 
 export function splitSelector(selector: string): string[] {
     const parts: string[] = [];

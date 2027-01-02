@@ -128,7 +128,7 @@ export function getOpenCloseRange(
 }
 
 const MAX_BRACKETS_DEPTH = 50;
-const closingBrackets: Record<string, string> = {'(': ')', '[': ']', '{': '}'};
+export const closingBrackets: Record<string, string> = {'(': ')', '[': ']', '{': '}'};
 
 export function hasTooManyNestedBrackets(input: string): boolean {
     const closing: string[] = [];

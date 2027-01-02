@@ -1,6 +1,6 @@
 import type {Theme} from '../../definitions';
 import {forEach} from '../../utils/array';
-import {cssStringRegex, maskCSSStrings, removeCSSComments} from '../../utils/css-text/css-text';
+import {closeCSS, cssStringRegex, maskCSSStrings, removeCSSComments} from '../../utils/css-text/css-text';
 import {loadAsText} from '../../utils/network';
 import {isShadowDomSupported, isSafari, isFirefox} from '../../utils/platform';
 import {getParenthesesRange} from '../../utils/text';
@@ -823,5 +823,8 @@ async function replaceCSSImports(
         prev = match;
     }
 
+    if (depth > 0) {
+        return closeCSS(cssText);
+    }
     return cssText.trim();
 }

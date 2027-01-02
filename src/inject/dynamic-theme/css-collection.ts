@@ -3,6 +3,8 @@ import {formatCSS} from '../../utils/css-text/format-css';
 import {loadAsDataURL} from '../../utils/network';
 import {getMatches} from '../../utils/text';
 
+import {escapeCSSURLValue} from './css-rules';
+
 const blobRegex = /url\(\"(blob\:.*?)\"\)/g;
 
 async function replaceBlobs(text: string) {
@@ -12,7 +14,7 @@ async function replaceBlobs(text: string) {
         promises.push(promise);
     });
     const data = await Promise.all(promises);
-    return text.replace(blobRegex, () => `url("${data.shift()}")`);
+    return text.replace(blobRegex, () => `url("${escapeCSSURLValue(data.shift()!)}")`);
 }
 
 const banner = `/*

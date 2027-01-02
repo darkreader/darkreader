@@ -10,7 +10,7 @@ const unsupportedRegex = /\\|\(\?(?!:)/;
 
 export function getRegExpCost(source: string, textLength: number): number {
     try {
-        new RegExp(source);
+        new RegExp(source).test('');
     } catch (err) {
         return Infinity;
     }
@@ -84,6 +84,10 @@ export function getRegExpCost(source: string, textLength: number): number {
         return total;
     };
 
-    const {paths, pieces: atoms} = readAlternatives(true);
-    return paths * atoms;
+    try {
+        const {paths, pieces: atoms} = readAlternatives(true);
+        return paths * atoms;
+    } catch (err) {
+        return Infinity;
+    }
 }

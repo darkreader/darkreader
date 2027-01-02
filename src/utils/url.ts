@@ -298,8 +298,18 @@ export function isRegExp(pattern: string): boolean {
 
 export const MAX_REGEXP_URL_LENGTH = 1024;
 
+const failedRegExps = new WeakSet<RegExp>();
+
 function testRegExp(regexp: RegExp, url: string) {
-    return regexp.test(url.substring(0, MAX_REGEXP_URL_LENGTH));
+    if (failedRegExps.has(regexp)) {
+        return false;
+    }
+    try {
+        return regexp.test(url.substring(0, MAX_REGEXP_URL_LENGTH));
+    } catch (err) {
+        failedRegExps.add(regexp);
+        return false;
+    }
 }
 
 const REGEXP_CACHE_SIZE = 1024;

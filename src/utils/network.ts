@@ -177,6 +177,7 @@ async function contentFetchRedirect(url: string, cache: RequestCache): Promise<R
         return await content.fetch(url, {
             mode: 'cors',
             credentials: 'omit',
+            referrerPolicy: 'no-referrer',
             cache,
             signal: controller.signal,
         });

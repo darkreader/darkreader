@@ -344,7 +344,7 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
                 cssText = Array.from(cssRules).map((rule) => rule.cssText).join('\n');
             } else {
                 try {
-                    cssText = await loadLinkText(sheetURL, isLoaded);
+                    cssText = await loadLinkText(sheetURL, isLoaded, element.referrerPolicy === 'no-referrer');
                 } catch (err) {
                     logWarn(err);
                     cssText = '';
@@ -701,12 +701,12 @@ function hasLoadedImport(sheet: CSSStyleSheet | null, url: string): boolean {
     }
 }
 
-async function loadLinkText(url: string, isLoaded: boolean) {
+async function loadLinkText(url: string, isLoaded: boolean, noReferrer: boolean) {
     throwIfBlocked(url);
     if (!isLoaded && !canTrustReports() && await checkCSSLoading(url) !== 'loaded') {
         throw new Error(`Link loading blocked ${url}`);
     }
-    return await loadText(url, isLoaded);
+    return await loadText(url, isLoaded, noReferrer);
 }
 
 async function loadImportText(url: string, sheet: CSSStyleSheet | null) {
@@ -719,14 +719,14 @@ async function loadImportText(url: string, sheet: CSSStyleSheet | null) {
     return await loadText(url, result === 'loaded');
 }
 
-async function loadText(url: string, isLoaded: boolean) {
+async function loadText(url: string, isLoaded: boolean, noReferrer = false) {
     throwIfBlocked(url);
-    const text = await loadTextUnchecked(url, isLoaded);
+    const text = await loadTextUnchecked(url, isLoaded, noReferrer);
     throwIfBlocked(url);
     return text;
 }
 
-async function loadTextUnchecked(url: string, isLoaded: boolean) {
+async function loadTextUnchecked(url: string, isLoaded: boolean, noReferrer: boolean) {
     if (url.startsWith('data:')) {
         return await (await fetch(url)).text();
     }
@@ -743,7 +743,7 @@ async function loadTextUnchecked(url: string, isLoaded: boolean) {
         const forceCache = !chrome?.extension?.inIncognitoContext;
         text = await loadAsText(url, 'text/css', origin, forceCache);
     } else {
-        const request = {url, responseType: 'text', mimeType: 'text/css', origin} as const;
+        const request = {url, responseType: 'text', mimeType: 'text/css', origin, noReferrer} as const;
         let cached: string | null = null;
         if (!isLoaded) {
             const cacheReading = readBgCache(request);

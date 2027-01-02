@@ -19,6 +19,7 @@ interface FetchRequest {
     origin: string;
     originLoadable?: boolean;
     cachedOnly?: boolean;
+    noReferrer?: boolean;
 }
 
 const resolvers = new Map<string, (data: string) => void>();
@@ -50,6 +51,7 @@ async function tryReach(url: string): Promise<boolean> {
         await fetch(url, {
             mode: 'no-cors',
             credentials: 'omit',
+            referrerPolicy: 'no-referrer',
             cache: 'no-store',
             signal: controller.signal,
         });
@@ -161,6 +163,7 @@ export function addPageFontStyle(style: HTMLStyleElement, rules: string[]): void
 
 async function canPageLoadImage(url: string): Promise<boolean> {
     const image = new Image();
+    image.referrerPolicy = 'no-referrer';
     image.dataset.url = url;
     const loaded = await waitForElementLoad(image, () => {
         requestPageLoad(image);
@@ -229,18 +232,17 @@ type CSSCheckResult = 'loaded' | 'failed' | 'unavailable';
 const removeHash = (url: string) => url.split('#')[0];
 
 function createPageLink(url: string): HTMLLinkElement {
+    const link = document.createElement('link');
+    link.classList.add('darkreader');
+    link.rel = 'stylesheet';
+    link.media = 'not all';
+    link.referrerPolicy = 'no-referrer';
     if (__CHROMIUM_MV2__ || __CHROMIUM_MV3__) {
-        const link = document.createElement('link');
-        link.classList.add('darkreader');
-        link.rel = 'stylesheet';
-        link.media = 'not all';
         link.dataset.url = url;
         return link;
     }
-    const container = document.createElement('div');
-    const href = url.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
-    container.innerHTML = `<link class="darkreader" rel="stylesheet" media="not all" href="${href}">`;
-    return container.firstElementChild as HTMLLinkElement;
+    link.href = url;
+    return link.cloneNode() as HTMLLinkElement;
 }
 
 async function tryLoadCSS(url: string): Promise<CSSCheckResult> {
@@ -321,7 +323,10 @@ export async function readBgCache(request: FetchRequest): Promise<string | null>
 }
 
 async function fetchContent(request: FetchRequest): Promise<string> {
-    const {url, responseType, mimeType} = request;
+    const {url, responseType, mimeType, noReferrer} = request;
+    if (noReferrer) {
+        throw new Error(`Unable to load ${url}`);
+    }
     const page = (__FIREFOX_MV2__ || __THUNDERBIRD__) ? content : window;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), REACH_TIMEOUT);
@@ -329,6 +334,7 @@ async function fetchContent(request: FetchRequest): Promise<string> {
         const response = await page.fetch(url, {
             mode: 'cors',
             credentials: 'omit',
+            referrerPolicy: 'no-referrer',
             cache: 'no-store',
             signal: controller.signal,
         });
@@ -393,7 +399,7 @@ export async function bgFetch(request: FetchRequest): Promise<string> {
             if (request.responseType === 'data-url') {
                 return await loadAsDataURL(request.url, request.mimeType, request.origin, forceCache, originLoadable, undefined, hasServiceWorker());
             }
-            return await loadAsText(request.url, request.mimeType, request.origin, forceCache, originLoadable, undefined, undefined, hasServiceWorker());
+            return await loadAsText(request.url, request.mimeType, request.origin, forceCache, originLoadable, request.noReferrer, undefined, hasServiceWorker());
         } catch (err) {
             countRequestFailure(request.origin, forceCache);
             throw err;

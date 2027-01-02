@@ -126,6 +126,9 @@ function getSunsetSunriseUTCTime(
     longitude: number,
     date: Date,
 ) {
+    latitude = Math.round(latitude);
+    longitude = Math.round(longitude);
+
     const dec31 = Date.UTC(date.getUTCFullYear(), 0, 0, 0, 0, 0, 0);
     const oneDay = getDuration({days: 1});
     const dayOfYear = Math.floor((date.getTime() - dec31) / oneDay);

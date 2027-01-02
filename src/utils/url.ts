@@ -581,7 +581,7 @@ export function getURLMatchesFromIndexedList<T>(url: string, trie: URLTrie<T>, b
         }
 
         const keyNode = nodes.get(value);
-        if (keyNode) {
+        if (keyNode && keyNode !== wildcardNode) {
             matchHost(keyNode, index + 1);
         }
     };
@@ -610,7 +610,7 @@ export function getURLMatchesFromIndexedList<T>(url: string, trie: URLTrie<T>, b
         }
 
         const keyNode = nodes.get(value);
-        if (keyNode) {
+        if (keyNode && keyNode !== wildcardNode) {
             matchPath(keyNode, index + 1);
         }
     };

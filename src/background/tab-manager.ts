@@ -228,6 +228,9 @@ export default class TabManager {
                 }
 
                 case MessageTypeCStoBG.DARK_THEME_DETECTED: {
+                    if (sender.documentLifecycle && sender.documentLifecycle !== 'active') {
+                        break;
+                    }
                     const tabId = sender.tab!.id!;
                     const frames = TabManager.tabs[tabId];
                     if (!frames) {
@@ -374,6 +377,15 @@ export default class TabManager {
         } else {
             frames = {};
             TabManager.tabs[tabId] = frames;
+        }
+        if (frameId === 0 && documentId) {
+            // Chrome assigns a temporary frame ID to a prerendered document until activation.
+            for (const id in frames) {
+                if (frames[id].documentId === documentId) {
+                    delete frames[id];
+                    break;
+                }
+            }
         }
         frames[frameId] = {
             documentId,

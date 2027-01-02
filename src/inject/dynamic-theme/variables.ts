@@ -2,7 +2,7 @@ import type {Theme} from '../../definitions';
 import type {RGBA} from '../../utils/color';
 import {getRGBValues, parseColorWithCache} from '../../utils/color';
 import {joinCSSTokens, maskCSSStrings, removeCSSComments} from '../../utils/css-text/css-text';
-import {getParenthesesRange} from '../../utils/text';
+import {getParenthesesRange, hasTooManyNestedBrackets} from '../../utils/text';
 
 import {iterateCSSRules, iterateCSSDeclarations} from './css-rules';
 import {modifyBackgroundColor, modifyBorderColor, modifyForegroundColor} from './modify-colors';
@@ -277,7 +277,7 @@ export class VariablesStore {
             this.addFilterVarDependant(sourceValue, rule);
         }
         const isConstructedColor = sourceValue.match(/^\s*(rgb|hsl)a?\(/);
-        const isSimpleConstructedColor = sourceValue.match(/^rgba?\(var\(--[\-_A-Za-z0-9]+\)(\s*,?\/?\s*0?\.\d+)?\)$/);
+        const isSimpleConstructedColor = sourceValue.match(/^rgba?\(var\(--[\-_A-Za-z0-9]+\)(?:\s*(?:(?:,\/?|\/)\s*)?0?\.\d+)?\)$/);
         if (isConstructedColor && !isSimpleConstructedColor) {
             const isBg = property.startsWith('background');
             const isText = isTextColorProperty(property);
@@ -350,14 +350,13 @@ export class VariablesStore {
                         return modify(true);
                     }
                     return new Promise<string>((resolve) => {
-                        for (const unknownVar of unknownVars.values()) {
-                            const callback = () => {
-                                this.unsubscribeFromVariableTypeChanges(unknownVar, callback);
-                                const newValue = modify();
-                                resolve(newValue);
-                            };
-                            this.subscribeForVarTypeChange(unknownVar, callback);
-                        }
+                        const subscribedVars = [...unknownVars];
+                        const callback = () => {
+                            subscribedVars.forEach((v) => this.unsubscribeFromVariableTypeChanges(v, callback));
+                            const newValue = modify();
+                            resolve(newValue);
+                        };
+                        subscribedVars.forEach((v) => this.subscribeForVarTypeChange(v, callback));
                     });
                 }
 
@@ -470,22 +469,23 @@ export class VariablesStore {
     }
 
     private collectVariablesAndVarDep() {
-        this.rulesQueue.forEach((rules) => {
+        const rulesQueue = [...this.rulesQueue];
+        const inlineStyleQueue = this.inlineStyleQueue.splice(0);
+        const varDependantQueue = this.varDependantQueue.splice(0);
+        this.rulesQueue.clear();
+        rulesQueue.forEach((rules) => {
             iterateCSSRules(rules, (rule) => {
                 if (rule.style) {
                     this.collectVarsFromCSSDeclarations(rule.style);
                 }
             });
         });
-        this.inlineStyleQueue.forEach((style) => {
+        inlineStyleQueue.forEach((style) => {
             this.collectVarsFromCSSDeclarations(style);
         });
-        this.varDependantQueue.forEach(({property, value}) => {
+        varDependantQueue.forEach(({property, value}) => {
             this.inspectVarDependant(property, value);
         });
-        this.rulesQueue.clear();
-        this.inlineStyleQueue.splice(0);
-        this.varDependantQueue.splice(0);
     }
 
     private collectVarsFromCSSDeclarations(style: CSSStyleDeclaration) {
@@ -731,6 +731,9 @@ function getVariableRange(input: string, searchStart = 0): Range | null {
 function getVariablesMatches(input: string): VariableMatch[] {
     const ranges: VariableMatch[] = [];
     const masked = maskCSSStrings(input);
+    if (hasTooManyNestedBrackets(masked)) {
+        return ranges;
+    }
     let i = 0;
     let range: Range | null;
     while ((range = getVariableRange(masked, i))) {
@@ -995,7 +998,7 @@ function insertVarValues(source: string, varValues: Map<string, string>, stack =
     };
 
     const replaced = replaceVariablesMatches(removeComments(source), matchReplacer, joinCSSTokens);
-    if (containsUnresolvedVar || replaced.length > MAX_VARIABLE_SUBSTITUTIONS) {
+    if (containsUnresolvedVar || isVarDependant(replaced) || replaced.length > MAX_VARIABLE_SUBSTITUTIONS) {
         return null;
     }
     return replaced;

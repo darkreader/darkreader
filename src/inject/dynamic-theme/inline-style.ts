@@ -2,6 +2,7 @@ import {setInlineStyleValue} from '@plus/dynamic/inject';
 import type {Theme} from '../../definitions';
 import {forEach, push} from '../../utils/array';
 import {isShadowDomSupported} from '../../utils/platform';
+import {hasTooManyNestedBrackets} from '../../utils/text';
 import {throttle} from '../../utils/throttle';
 import {getDuration} from '../../utils/time';
 import {getAbsoluteURL} from '../../utils/url';
@@ -446,6 +447,9 @@ export function overrideInlineStyle(element: HTMLElement, theme: Theme, ignoreIn
     const unsetProps = new Set(Object.keys(overrides));
 
     function overrideValue(sourceAttr: string, sourceCSSProp: string, targetCSSProp: string, modifierCSSProp: string, srcVal: string, cssVal: string) {
+        if (sourceAttr !== 'style' && hasTooManyNestedBrackets(cssVal)) {
+            return;
+        }
         if (sourceAttr !== 'style' && cssVal.includes('var(')) {
             variablesStore.addVarDependantForMatching(modifierCSSProp, cssVal);
         }

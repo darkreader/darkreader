@@ -91,9 +91,11 @@ export function getOpenCloseRange(
     const {length} = input;
     let depth = 0;
     let firstOpenIndex = -1;
+    let openIndex = -1;
+    let closeIndex = -1;
     for (let i = searchStartIndex; i < length; i++) {
         if (depth === 0) {
-            const openIndex = indexOf(openToken, i);
+            openIndex = indexOf(openToken, i);
             if (openIndex < 0) {
                 break;
             }
@@ -101,11 +103,15 @@ export function getOpenCloseRange(
             depth++;
             i = openIndex;
         } else {
-            const closeIndex = indexOf(closeToken, i);
+            if (closeIndex < i) {
+                closeIndex = indexOf(closeToken, i);
+            }
             if (closeIndex < 0) {
                 break;
             }
-            const openIndex = indexOf(openToken, i);
+            if (openIndex >= 0 && openIndex < i) {
+                openIndex = indexOf(openToken, i);
+            }
             if (openIndex < 0 || closeIndex <= openIndex) {
                 depth--;
                 if (depth === 0) {
@@ -119,6 +125,23 @@ export function getOpenCloseRange(
         }
     }
     return null;
+}
+
+const MAX_BRACKETS_DEPTH = 50;
+
+export function hasTooManyNestedBrackets(input: string): boolean {
+    let depth = 0;
+    for (const char of input) {
+        if (char === '(' || char === '[' || char === '{') {
+            depth++;
+            if (depth > MAX_BRACKETS_DEPTH) {
+                return true;
+            }
+        } else if (char === ')' || char === ']' || char === '}') {
+            depth--;
+        }
+    }
+    return false;
 }
 
 function indexOfExcluding(input: string, search: string, position: number, excludeRanges: TextRange[]) {
